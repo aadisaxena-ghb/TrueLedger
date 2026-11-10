@@ -1574,7 +1574,9 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden) S.runRecurring(); });
     document.addEventListener('ef:toast', function (e) { toast(e.detail); });
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        if (reg) reg.update().catch(function () {});
+      }).catch(function () {});
     }
 
     // PWA download / install bindings

@@ -250,6 +250,7 @@
 
   function frame(now) {
     running = false;
+    if (window.innerWidth < 768) return;
     if (!imgs.closed || !imgs.cash || !imgs.empty) return;
 
     cur += (target - cur) * (reduce ? 1 : 0.14);

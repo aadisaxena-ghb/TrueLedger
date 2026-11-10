@@ -127,7 +127,7 @@
       setTitle('UNLOCK VAULT');
       var userGreet = (auth && auth.email) ? (auth.email.split('@')[0]) : name;
       sub.textContent = 'Welcome back' + (userGreet ? ', ' + userGreet : '') + '. Enter your passcode to decrypt your AES-256-GCM ledger.';
-      nameWrap.hidden = true; demoBtn.hidden = true; forgot.hidden = false;
+      nameWrap.hidden = true; demoBtn.hidden = false; demoBtn.textContent = 'Explore without PIN / Demo'; forgot.hidden = false;
       pinLab.textContent = 'VAULT PASSCODE';
       submitT.textContent = 'Unlock vault';
       fine.textContent = 'Military-grade AES-256-GCM encrypted. Your plaintext ledger is never stored.';
@@ -136,7 +136,7 @@
       mode = 'create'; pinMax = 6;
       setTitle('OPEN YOUR VAULT');
       sub.textContent = 'Name your wallet and set a 4-6 digit PIN. All data is encrypted with Web Crypto AES-256-GCM.';
-      nameWrap.hidden = false; demoBtn.hidden = false; forgot.hidden = true;
+      nameWrap.hidden = false; demoBtn.hidden = false; demoBtn.textContent = 'Explore Demo / Skip'; forgot.hidden = true;
       pinLab.textContent = 'CHOOSE A PIN (4 TO 6 DIGITS)';
       submitT.textContent = 'Create encrypted vault';
       fine.textContent = 'Derives an AES-256-GCM key with PBKDF2 (100,000 iterations). Plaintext is never stored.';
@@ -288,22 +288,30 @@
     try { sessionStorage.setItem('ef-unlocked', '1'); } catch (e) {}
     try { localStorage.setItem('ef-onboarded', '1'); } catch (e) {}
     resetAttempts();
+    var isMob = window.innerWidth < 768;
     var wait = 0;
-    if (!fast && !reduce) {
+    if (!fast && !reduce && !isMob) {
       card.style.setProperty('--open', '1'); card.classList.add('open');
       gate.classList.add('leaving'); pulse(true);
       say('Unlocked.', true); wait = 900;
     }
     setTimeout(function () {
-      root.classList.remove('gate-lock');          // header drops in, hero headline starts rising
+      root.classList.remove('gate-lock');
       setInert(false);
       emit('ef:unlocked');
-      halftoneOut(function () {
+      if (isMob || reduce) {
         gate.classList.remove('show', 'in', 'leaving', 'err');
         card.classList.remove('open');
         gate.style.webkitMaskImage = gate.style.maskImage = '';
         stopLoop(); form.reset(); busy = false; submit.disabled = false;
-      });
+      } else {
+        halftoneOut(function () {
+          gate.classList.remove('show', 'in', 'leaving', 'err');
+          card.classList.remove('open');
+          gate.style.webkitMaskImage = gate.style.maskImage = '';
+          stopLoop(); form.reset(); busy = false; submit.disabled = false;
+        });
+      }
     }, wait);
   }
 
@@ -594,7 +602,14 @@
 
   /* ---------- go ---------- */
   if (root.classList.contains('gate-lock')) {
-    try { open(hasAnyLock() ? 'unlock' : 'create'); }
-    catch (e) { root.classList.remove('gate-lock'); setInert(false); }
+    if (hasAnyLock()) {
+      try { open('unlock'); }
+      catch (e) { root.classList.remove('gate-lock'); setInert(false); }
+    } else {
+      root.classList.remove('gate-lock');
+      setInert(false);
+    }
+  } else {
+    setInert(false);
   }
 })();
