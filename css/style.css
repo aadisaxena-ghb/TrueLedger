@@ -524,6 +524,23 @@ html.theme-anim,html.theme-anim *,html.theme-anim *::before,html.theme-anim *::a
     transform-style: flat !important;
     will-change: auto !important;
   }
+  .i-log {
+    top: max(14px, env(safe-area-inset-top, 14px));
+    font-size: 10px;
+    line-height: 1.5;
+    max-width: calc(100vw - 125px);
+    overflow: hidden;
+  }
+  .i-foot {
+    top: max(14px, env(safe-area-inset-top, 14px));
+    font-size: 10px;
+    gap: 5px;
+  }
+  .i-skip {
+    bottom: max(24px, calc(16px + env(safe-area-inset-bottom, 10px)));
+    padding: 10px 14px;
+    font-size: 12px;
+  }
 
   /* Top Navigation Bar: Non-overflowing, clean mobile header */
   .nav { display: none !important; }

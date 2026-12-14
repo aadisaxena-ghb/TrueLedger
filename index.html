@@ -12,8 +12,7 @@
   <script>(function(){try{var d=document.documentElement,q=location.search,L=localStorage,S=sessionStorage;
 var no=/[?&]nointro(?:[=&]|$)/.test(q),force=/[?&]intro(?:[=&]|$)/.test(q),ng=no||/[?&]nogate(?:[=&]|$)/.test(q);
 var rm=matchMedia("(prefers-reduced-motion: reduce)").matches;
-var isMobile=/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)||(window.innerWidth&&window.innerWidth<768);
-if(!no&&!rm&&!isMobile&&(force||S.getItem("ef-intro")!=="1"))d.classList.add("intro-lock");
+if(!no&&!rm&&(force||S.getItem("ef-intro")!=="1"))d.classList.add("intro-lock");
 function hasRealLock(){
   try{
     var v=L.getItem("trueledger.vault"),k=L.getItem("trueledger.lock")||L.getItem("expenseflow.lock");

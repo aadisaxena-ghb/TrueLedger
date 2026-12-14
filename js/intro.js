@@ -183,8 +183,8 @@
     bctx.textBaseline = 'alphabetic';
 
     // the big number
-    var fs = narrow ? Math.min(W * 0.2, 96) : Math.min(W * 0.17, H * 0.34);
-    var nx = pad, ny = narrow ? H * 0.2 : H * 0.5;
+    var fs = narrow ? Math.min(W * 0.17, 74) : Math.min(W * 0.17, H * 0.34);
+    var nx = pad, ny = narrow ? Math.max(190, H * 0.26) : H * 0.5;
     bctx.font = '500 ' + (narrow ? 11 : 12) + 'px "DM Mono", ui-monospace, monospace';
     bctx.fillStyle = STEEL;
     bctx.fillText('MONEY IN, ' + D.label, nx, ny - fs * 0.86);
@@ -199,10 +199,10 @@
     bctx.fillText('\u2212' + money(D.spent * p) + ' spent', nx, ny + (narrow ? 22 : 30));
 
     // the ticker of real expenses
-    var K = narrow ? 6 : 9, lh = narrow ? 20 : 24;
+    var K = narrow ? 4 : 9, lh = narrow ? 20 : 24;
     var tw = narrow ? W - pad * 2 : Math.min(400, W * 0.3);
     var tx = narrow ? pad : W - pad - tw;
-    var tyBottom = narrow ? H * 0.36 + K * lh : H * 0.5 + (K * lh) / 2 - 8;
+    var tyBottom = narrow ? Math.max(ny + 54, H * 0.42) + K * lh : H * 0.5 + (K * lh) / 2 - 8;
     bctx.font = '400 ' + (narrow ? 11 : 13) + 'px "DM Mono", ui-monospace, monospace';
     var slide = idx ? (1 - easeIO(clamp(frac * 5, 0, 1))) * lh : 0;
     for (i = 0; i < K; i++) {
@@ -220,7 +220,7 @@
     bctx.globalAlpha = alpha;
 
     // category dot bars filling up (the same halftone bars as the site)
-    var by = narrow ? H * 0.58 : H * 0.74, bl = narrow ? 22 : 28;
+    var by = narrow ? Math.max(tyBottom + 36, H * 0.6) : H * 0.74, bl = narrow ? 22 : 28;
     var bx = pad + (narrow ? 84 : 110), bw = narrow ? W - bx - pad : Math.min(W * 0.42, 440);
     var maxT = D.cats.length ? D.cats[0].total : 1;
     bctx.font = '400 ' + (narrow ? 11 : 12) + 'px "DM Mono", ui-monospace, monospace';
