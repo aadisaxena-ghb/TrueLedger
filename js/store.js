@@ -125,54 +125,96 @@
   /* ---------- state ---------- */
   var state;
 
-  function freshState() {
-    var cur = guessCurrency();
-    var demo = buildDemo(cur);
+  function getSec() {
+    var g = typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : null);
+    return g && g.EF && g.EF.Security;
+  }
+
+  function activeUid() {
+    var Sec = getSec();
+    return (Sec && Sec.getActiveUserId) ? Sec.getActiveUserId() : 'guest';
+  }
+
+  function storageKey(uid) {
+    return KEY + '.' + (uid || activeUid());
+  }
+
+  function freshState(opts) {
+    opts = opts || {};
+    var cur = opts.currency || guessCurrency();
+    var Sec = getSec();
+    var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+    var defaultName = opts.name || (auth && auth.name) || '';
     return {
       v: 2,
-      profile: { name: '', currency: cur, budget: demo.budget, categoryBudgets: {} },
-      accounts: demo.accounts,
-      transactions: demo.transactions,
-      goals: demo.goals,
-      recurring: demo.recurring,
+      profile: { name: defaultName, currency: cur, budget: 0, categoryBudgets: {} },
+      accounts: [
+        { id: uid('a'), name: 'Bank', type: 'Bank', opening: 0, counted: true },
+        { id: uid('a'), name: 'Cash', type: 'Cash', opening: 0, counted: true }
+      ],
+      transactions: [],
+      goals: [],
+      recurring: [],
       reviewQueue: [],
       categoryRules: {},
-      isDemo: true,
+      isDemo: false,
       privacy: false
     };
   }
 
-  function load() {
+  function normalizeState(s, opts) {
+    s.goals = s.goals || [];
+    s.recurring = s.recurring || [];
+    s.reviewQueue = s.reviewQueue || [];
+    s.categoryRules = s.categoryRules || {};
+    s.profile = s.profile || {};
+    s.profile.categoryBudgets = s.profile.categoryBudgets || {};
+    if (opts && opts.name && !s.profile.name) s.profile.name = opts.name;
+    return s;
+  }
+
+  function load(uid, opts) {
+    var targetUid = uid || activeUid();
     try {
-      var Sec = (typeof window !== 'undefined' && window.EF && window.EF.Security) || (typeof root !== 'undefined' && root.EF && root.EF.Security);
-      if (Sec && Sec.hasVault()) {
-        // Encrypted vault exists on device. The ledger is locked until decrypted with PIN.
-        return freshState();
+      var Sec = getSec();
+      if (Sec && Sec.hasVault(targetUid)) {
+        // Encrypted vault exists for this user. Keep zero placeholder in memory until decrypted with PIN.
+        return freshState(opts);
       }
-      var raw = localStorage.getItem(KEY) || localStorage.getItem('expenseflow.v2');
+      var raw = localStorage.getItem(storageKey(targetUid));
       if (raw) {
         var s = JSON.parse(raw);
         if (s && s.v === 2 && s.accounts && s.transactions) {
-          s.goals = s.goals || []; s.recurring = s.recurring || [];
-          s.reviewQueue = s.reviewQueue || [];
-          s.categoryRules = s.categoryRules || {};
-          s.profile = s.profile || {};
-          s.profile.categoryBudgets = s.profile.categoryBudgets || {};
-          return s;
+          return normalizeState(s, opts);
+        }
+      }
+      // One-time cleanup/migration for legacy global key when loading guest
+      if (targetUid === 'guest') {
+        var legacyRaw = localStorage.getItem(KEY) || localStorage.getItem('expenseflow.v2');
+        if (legacyRaw) {
+          var ls = JSON.parse(legacyRaw);
+          if (ls && ls.v === 2 && ls.accounts && ls.transactions && ls.isDemo === false) {
+            localStorage.setItem(storageKey('guest'), legacyRaw);
+            return normalizeState(ls, opts);
+          }
+          // Old un-modified demo data: discard so user starts cleanly from 0
+          localStorage.removeItem(KEY);
+          localStorage.removeItem('expenseflow.v2');
         }
       }
     } catch (e) {}
-    return freshState();
+    return freshState(opts);
   }
 
   var listeners = [];
   function save() {
     try {
-      var Sec = (typeof window !== 'undefined' && window.EF && window.EF.Security) || (typeof root !== 'undefined' && root.EF && root.EF.Security);
+      var Sec = getSec();
+      var uid = activeUid();
       if (Sec && Sec.isUnlocked()) {
-        Sec.saveEncryptedState(state);
-      } else if (!Sec || !Sec.hasVault()) {
-        localStorage.setItem(KEY, JSON.stringify(state));
+        Sec.saveEncryptedState(state, uid);
+      } else if (!Sec || !Sec.hasVault(uid)) {
+        localStorage.setItem(storageKey(uid), JSON.stringify(state));
       }
     } catch (e) {}
   }
@@ -181,10 +223,20 @@
 
   function restoreDecryptedState(decrypted) {
     if (!decrypted || !decrypted.accounts || !decrypted.transactions) return;
+    normalizeState(decrypted);
     Object.keys(state).forEach(function (k) { delete state[k]; });
     Object.assign(state, decrypted);
     state.isDemo = false;
     emit();
+  }
+
+  function switchUser(targetUid, opts) {
+    var next = load(targetUid || activeUid(), opts);
+    Object.keys(state).forEach(function (k) { delete state[k]; });
+    Object.assign(state, next);
+    runRecurring();
+    emit();
+    return state;
   }
 
   state = load();
@@ -825,6 +877,6 @@
     dismissReviewItem: dismissReviewItem, clearReviewQueue: clearReviewQueue, learnCategory: learnCategory,
     setCategoryBudget: setCategoryBudget, getCategoryBudgets: getCategoryBudgets,
     detectSubscriptions: detectSubscriptions, exportEncrypted: exportEncrypted, importEncrypted: importEncrypted,
-    restoreDecryptedState: restoreDecryptedState
+    restoreDecryptedState: restoreDecryptedState, switchUser: switchUser
   };
 })();

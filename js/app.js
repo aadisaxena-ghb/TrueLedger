@@ -870,36 +870,98 @@
   function refreshCloudUI() {
     var Sec = window.EF && window.EF.Security;
     var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+    var uid = Sec && Sec.getActiveUserId ? Sec.getActiveUserId() : 'guest';
     var hint = $('cloud-sync-hint');
     var btn = $('cloud-auth-btn');
     var syncBtn = $('cloud-sync-now-btn');
+    var pillLabel = $('account-pill-label');
+    var mobUserLabel = $('mob-user-label');
+    var mobAccBtn = $('mob-account-btn');
+
+    var displayName = '';
     if (auth && auth.email) {
-      if (hint) hint.innerHTML = '<span class="ok mono">● Signed in as <strong>' + escapeHtml(auth.email) + '</strong></span>. One-time authentication active — subsequent visits require your PIN only.';
-      if (btn) btn.textContent = 'Sign out (' + auth.email.split('@')[0] + ')';
+      displayName = auth.name || (state.profile && state.profile.name) || auth.email.split('@')[0];
+      if (hint) hint.innerHTML = '<span class="ok mono">● Signed in as <strong>' + escapeHtml(auth.email) + '</strong></span>. Isolated account active — subsequent visits require your PIN only.';
+      if (btn) btn.textContent = 'Sign out (' + displayName + ')';
       if (syncBtn) syncBtn.hidden = false;
+      if (pillLabel) pillLabel.textContent = displayName;
+      if (mobUserLabel) mobUserLabel.textContent = '● ' + displayName + ' (' + auth.email + ')';
+      if (mobAccBtn) mobAccBtn.textContent = 'Switch';
     } else {
-      if (hint) hint.textContent = 'Sign in once. Cloud backups are encrypted client-side with your PIN before uploading.';
-      if (btn) btn.textContent = 'Sign in / Connect Account';
+      var guestName = (state.profile && state.profile.name) ? state.profile.name : 'Guest';
+      if (hint) hint.textContent = 'Sign in or create an account. Each user has an isolated ledger starting at 0, PIN lock, and encrypted vault.';
+      if (btn) btn.textContent = 'Sign in / Create Account';
       if (syncBtn) syncBtn.hidden = true;
+      if (pillLabel) pillLabel.textContent = uid === 'guest' ? 'Sign in' : guestName;
+      if (mobUserLabel) mobUserLabel.textContent = guestName + ' · Clean Slate';
+      if (mobAccBtn) mobAccBtn.textContent = 'Sign in / Switch';
     }
   }
 
-  function openCloudAuth() {
+  function renderSavedAccounts() {
+    var Sec = window.EF && window.EF.Security;
+    var wrap = $('ca-saved-wrap'), list = $('ca-saved-list');
+    if (!wrap || !list || !Sec || !Sec.listUsers) return;
+    var users = Sec.listUsers();
+    var auth = Sec.getAuthSession ? Sec.getAuthSession() : null;
+    if (!users.length && !auth) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    list.textContent = '';
+    users.forEach(function (u) {
+      var isCur = auth && auth.id === u.id;
+      var chip = make('button', 'ca-user-chip' + (isCur ? ' active' : ''), (u.name || u.email.split('@')[0]) + ' (' + u.email + ')' + (isCur ? ' · Active' : ''));
+      chip.type = 'button';
+      chip.addEventListener('click', function () {
+        $('ca-email').value = u.email;
+        if ($('ca-name')) $('ca-name').value = u.name || '';
+        $('ca-pass').focus();
+        showErr('ca-error');
+      });
+      list.appendChild(chip);
+    });
+    if (auth) {
+      var signOutBtn = make('button', 'ca-user-chip danger', 'Sign out to Guest');
+      signOutBtn.type = 'button';
+      signOutBtn.addEventListener('click', function () {
+        Sec.signOutAccount();
+        S.switchUser('guest');
+        if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
+        closeModal($('cloud-auth-modal'));
+        refreshCloudUI();
+        render();
+        toast('Signed out. Switched to clean Guest space.');
+      });
+      list.appendChild(signOutBtn);
+    }
+  }
+
+  function openCloudAuth(forceModal) {
     var Sec = window.EF && window.EF.Security;
     var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
-    if (auth) {
-      confirmDialog('Sign out of account?', 'Your local encrypted ledger and PIN will stay safe on this device. You can sign back in anytime.', 'Sign out')
+    if (auth && !forceModal) {
+      confirmDialog('Sign out of ' + escapeHtml(auth.email) + '?', 'Your encrypted ledger stays safely isolated for your account on this device. Sign back in anytime.', 'Sign out')
         .then(function (yes) {
           if (yes) {
-            Sec.clearAuthSession();
-            toast('Signed out of cloud account');
+            Sec.signOutAccount();
+            S.switchUser('guest');
+            if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
+            toast('Signed out. Your data stays saved under ' + auth.email + '.');
             refreshCloudUI();
+            render();
           }
         });
       return;
     }
+    if ($('ca-name')) $('ca-name').value = '';
     $('ca-email').value = '';
     $('ca-pass').value = '';
+    var cfg = Sec && Sec.getSupabaseConfig ? Sec.getSupabaseConfig() : null;
+    if ($('ca-sb-url')) $('ca-sb-url').value = cfg ? cfg.url : '';
+    if ($('ca-sb-key')) $('ca-sb-key').value = cfg ? cfg.anonKey : '';
+    renderSavedAccounts();
     showErr('ca-error');
     openModal($('cloud-auth-modal'));
     setTimeout(function () { $('ca-email').focus(); }, 30);
@@ -907,47 +969,64 @@
 
   function handleCloudAuth(isSignUp) {
     var Sec = window.EF && window.EF.Security;
+    var name = $('ca-name') ? $('ca-name').value.trim() : '';
     var email = $('ca-email').value.trim();
     var pass = $('ca-pass').value;
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      showErr('ca-error', 'Please enter a valid email address.');
-      return;
-    }
-    if (!pass || pass.length < 6) {
-      showErr('ca-error', 'Password must be at least 6 characters.');
-      return;
-    }
+    if (!Sec) return;
     showErr('ca-error');
 
-    var session = {
-      id: 'usr_' + Math.random().toString(36).slice(2, 10),
-      email: email,
-      signedInAt: new Date().toISOString(),
-      token: 'tk_' + Math.random().toString(36).slice(2) + Date.now().toString(36)
-    };
-    if (Sec) {
-      Sec.setAuthSession(session);
-      Sec.resetFailedAttempts();
-    }
-    if (window.EF && window.EF.Gate && window.EF.Gate.unlockWithSession) {
-      window.EF.Gate.unlockWithSession();
-    }
-    closeModal($('cloud-auth-modal'));
-    refreshCloudUI();
-    toast((isSignUp ? 'Account created' : 'Signed in') + ' as ' + email + '! One-time auth saved. 🔐');
+    var btn = isSignUp ? $('ca-signup-btn') : $('ca-login-btn');
+    if (btn) btn.disabled = true;
+
+    var op = isSignUp
+      ? Sec.signUpAccount({ name: name, email: email, password: pass })
+      : Sec.signInAccount({ email: email, password: pass });
+
+    op.then(function (res) {
+      if (btn) btn.disabled = false;
+      var u = res.user;
+      S.switchUser(u.id, { name: u.name });
+      closeModal($('cloud-auth-modal'));
+
+      // If this account has a PIN/vault, prompt PIN unlock (unless returning from gate verification)
+      if (res.hasLock && window.EF && EF.Gate && EF.Gate.refreshForUser) {
+        EF.Gate.refreshForUser();
+        if (EF.Gate.unlockWithSession) EF.Gate.unlockWithSession();
+      } else if (window.EF && EF.Gate && EF.Gate.refreshForUser) {
+        EF.Gate.refreshForUser();
+      }
+
+      refreshCloudUI();
+      render();
+      toast((isSignUp ? 'Account created (starting from 0)' : 'Signed in') + ' — ' + u.email + ' 🔐');
+    }).catch(function (err) {
+      if (btn) btn.disabled = false;
+      showErr('ca-error', (err && err.message) || 'Authentication failed.');
+    });
   }
 
   function handleCloudSyncNow() {
-    var rawVault = localStorage.getItem('trueledger.vault');
+    var Sec = window.EF && window.EF.Security;
+    var uid = Sec && Sec.getActiveUserId ? Sec.getActiveUserId() : 'guest';
+    var rawVault = Sec && Sec.getRawVault ? Sec.getRawVault(uid) : null;
     if (!rawVault) {
-      toast('Set a PIN first to encrypt your ledger before cloud backup.');
+      toast('Set a PIN first to AES-256-GCM encrypt your ledger before syncing.');
+      return;
+    }
+    var cfg = Sec && Sec.getSupabaseConfig ? Sec.getSupabaseConfig() : null;
+    if (cfg && Sec.syncVaultToSupabase) {
+      Sec.syncVaultToSupabase().then(function () {
+        toast('☁️ Encrypted vault synced to Supabase!');
+      }).catch(function (err) {
+        toast('Sync notice: ' + (err.message || 'Check Supabase settings'));
+      });
       return;
     }
     try {
-      localStorage.setItem('trueledger.cloud_backup_time', new Date().toISOString());
-      toast('☁️ Vault synced to cloud! AES-256-GCM zero-knowledge verified.');
+      localStorage.setItem('trueledger.cloud_backup_time.' + uid, new Date().toISOString());
+      toast('☁️ Vault encrypted locally (add Supabase URL/Key in Account modal to sync to cloud).');
     } catch (e) {
-      toast('Error saving cloud backup.');
+      toast('Error saving backup timestamp.');
     }
   }
 
@@ -1242,6 +1321,7 @@
     if (window.EF && window.EF.FX) {
       window.EF.FX.scanDOM();
     }
+    refreshCloudUI();
   }
 
   function exportCsv() {
@@ -1791,8 +1871,19 @@
     if ($('vault-export-btn')) $('vault-export-btn').addEventListener('click', handleVaultExport);
     if ($('vault-import-btn')) $('vault-import-btn').addEventListener('click', handleVaultImport);
 
-    // one-time cloud sign-in & zero-knowledge sync
-    if ($('cloud-auth-btn')) $('cloud-auth-btn').addEventListener('click', openCloudAuth);
+    // one-time cloud sign-in, multi-user switch & zero-knowledge sync
+    if ($('cloud-auth-btn')) $('cloud-auth-btn').addEventListener('click', function () { openCloudAuth(false); });
+    if ($('account-pill-btn')) $('account-pill-btn').addEventListener('click', function () { openCloudAuth(true); });
+    if ($('mob-account-btn')) $('mob-account-btn').addEventListener('click', function () { openCloudAuth(true); });
+    document.addEventListener('ef:open-auth', function () { openCloudAuth(true); });
+    if ($('ca-sb-save-btn')) {
+      $('ca-sb-save-btn').addEventListener('click', function () {
+        var Sec = window.EF && window.EF.Security;
+        if (!Sec || !Sec.setSupabaseConfig) return;
+        Sec.setSupabaseConfig($('ca-sb-url').value, $('ca-sb-key').value);
+        toast('Supabase settings saved.');
+      });
+    }
     if ($('cloud-auth-form')) $('cloud-auth-form').addEventListener('submit', function (e) { e.preventDefault(); handleCloudAuth(false); });
     if ($('ca-signup-btn')) $('ca-signup-btn').addEventListener('click', function () { handleCloudAuth(true); });
     if ($('cloud-sync-now-btn')) $('cloud-sync-now-btn').addEventListener('click', handleCloudSyncNow);

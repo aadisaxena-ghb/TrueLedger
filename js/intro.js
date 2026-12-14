@@ -65,18 +65,19 @@
         };
       }
     } catch (e) {}
-    if (!out) { // nothing logged yet: show a believable sample
-      var s = [['Rent', 'Housing', 32000], ['Groceries', 'Food', 6400], ['Electricity', 'Bills', 2100], ['Cab', 'Transport', 850], ['Dinner out', 'Food', 2300], ['Streaming', 'Fun', 649], ['Shopping', 'Shopping', 4800], ['Pharmacy', 'Health', 540]];
-      var tot = {}, spent = 0;
-      s.forEach(function (r) { tot[r[1]] = (tot[r[1]] || 0) + r[2]; spent += r[2]; });
+    if (!out) { // starting from 0: clean zero state without fake sample transactions
+      var acctCount = 2;
+      try { acctCount = (EF.Store && EF.Store.state.accounts.length) || 2; } catch (e) {}
       out = {
-        label: 'THIS MONTH', income: 90000, spent: spent, accounts: 2, entries: 0,
-        rows: s.map(function (r, i) { return { desc: r[0], amt: r[2], cat: r[1], date: ('0' + (i * 3 + 1)).slice(-2) + '/00' }; }),
-        cats: Object.keys(tot).map(function (k) { return { name: k, total: tot[k] }; }).sort(function (a, b) { return b.total - a.total; }).slice(0, 5)
+        label: 'THIS MONTH', income: 0, spent: 0, accounts: acctCount, entries: 0,
+        rows: [],
+        cats: []
       };
     }
     var sum = 0; out.rows.forEach(function (r) { sum += r.amt; });
-    var acc = 0; out.rows.forEach(function (r) { r.start = acc / sum; acc += r.amt; r.end = acc / sum; });
+    if (sum > 0) {
+      var acc = 0; out.rows.forEach(function (r) { r.start = acc / sum; acc += r.amt; r.end = acc / sum; });
+    }
     return out;
   }
 
@@ -195,8 +196,10 @@
     bctx.fillStyle = hit ? '#f6d2cf' : BONE;
     bctx.fillText(money(val), nx + jx, ny);
     bctx.font = '500 ' + (narrow ? 12 : 14) + 'px "DM Mono", ui-monospace, monospace';
-    bctx.fillStyle = RED;
-    bctx.fillText('\u2212' + money(D.spent * p) + ' spent', nx, ny + (narrow ? 22 : 30));
+    bctx.fillStyle = D.entries === 0 ? STEEL : RED;
+    bctx.fillText(D.entries === 0 ? 'clean slate \u2022 log your first entry' : ('\u2212' + money(D.spent * p) + ' spent'), nx, ny + (narrow ? 22 : 30));
+
+    if (!rows.length) { bctx.restore(); return; }
 
     // the ticker of real expenses
     var K = narrow ? 4 : 9, lh = narrow ? 20 : 24;

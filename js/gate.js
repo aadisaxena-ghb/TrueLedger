@@ -19,7 +19,7 @@
   var panel = $('g-panel'), form = $('g-form'), card = $('g-card'), word = $('g-word');
   var nameWrap = $('g-name-wrap'), nameIn = $('gt-name'), pinWrap = $('g-pin-wrap'), pinEl = $('g-pin'), pinIn = $('g-pin-input');
   var pinLab = $('g-pin-lab'), msg = $('g-msg'), submit = $('g-submit'), submitT = $('g-submit-t');
-  var demoBtn = $('g-demo'), forgot = $('g-forgot'), fine = $('g-fine'), eye = $('g-eye');
+  var demoBtn = $('g-demo'), forgot = $('g-forgot'), switchBtn = $('g-switch'), fine = $('g-fine'), eye = $('g-eye');
   var title = $('g-title'), sub = $('g-sub'), holder = $('g-holder'), last = $('g-last');
   var cells = Array.prototype.slice.call(pinEl.querySelectorAll('i'));
   var pars = Array.prototype.slice.call(gate.querySelectorAll('.g-par'));
@@ -30,9 +30,25 @@
   var mx = 0.5, my = 0.5, tmx = 0.5, tmy = 0.5, lastMove = 0, pulses = [];
   var tiles = null, forgotTimer = 0, lockTimer = 0;
 
-  /* ---------- storage + hashing ---------- */
-  function getLock() { try { return JSON.parse(localStorage.getItem(LOCK_KEY) || localStorage.getItem('expenseflow.lock')); } catch (e) { return null; } }
-  function saveLock(rec) { try { localStorage.setItem(LOCK_KEY, JSON.stringify(rec)); } catch (e) {} }
+  /* ---------- storage + hashing (per-user scoped) ---------- */
+  function lockKey() {
+    var Sec = window.EF && window.EF.Security;
+    return Sec && Sec.scopedKey ? Sec.scopedKey(LOCK_KEY) : LOCK_KEY;
+  }
+  function pinLenKey() {
+    var Sec = window.EF && window.EF.Security;
+    return Sec && Sec.scopedKey ? Sec.scopedKey('trueledger.pin_len') : 'trueledger.pin_len';
+  }
+  function getLock() {
+    try {
+      var Sec = window.EF && window.EF.Security;
+      var uid = Sec && Sec.getActiveUserId ? Sec.getActiveUserId() : 'guest';
+      var raw = localStorage.getItem(lockKey());
+      if (!raw && uid === 'guest') raw = localStorage.getItem(LOCK_KEY) || localStorage.getItem('expenseflow.lock');
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function saveLock(rec) { try { localStorage.setItem(lockKey(), JSON.stringify(rec)); } catch (e) {} }
   function randomSalt() {
     try { var a = new Uint8Array(12); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
     catch (e) { return String(Math.random()).slice(2) + Date.now(); }
@@ -122,12 +138,13 @@
     try { name = (EF.Store && EF.Store.state.profile.name) || ''; } catch (e) {}
     if (m === 'unlock' && hasAnyLock()) {
       var storedLen = 6;
-      try { storedLen = parseInt(localStorage.getItem('trueledger.pin_len') || (lockRec && lockRec.len) || '6', 10); } catch (e) {}
+      try { storedLen = parseInt(localStorage.getItem(pinLenKey()) || (lockRec && lockRec.len) || '6', 10); } catch (e) {}
       pinMax = (storedLen >= 4 && storedLen <= 6) ? storedLen : 6;
       setTitle('UNLOCK VAULT');
-      var userGreet = (auth && auth.email) ? (auth.email.split('@')[0]) : name;
+      var userGreet = (auth && (auth.name || auth.email)) ? (auth.name || auth.email.split('@')[0]) : name;
       sub.textContent = 'Welcome back' + (userGreet ? ', ' + userGreet : '') + '. Enter your passcode to decrypt your AES-256-GCM ledger.';
-      nameWrap.hidden = true; demoBtn.hidden = false; demoBtn.textContent = 'Explore without PIN / Demo'; forgot.hidden = false;
+      nameWrap.hidden = true; demoBtn.hidden = true; forgot.hidden = false;
+      if (switchBtn) switchBtn.hidden = false;
       pinLab.textContent = 'VAULT PASSCODE';
       submitT.textContent = 'Unlock vault';
       fine.textContent = 'Military-grade AES-256-GCM encrypted. Your plaintext ledger is never stored.';
@@ -136,7 +153,8 @@
       mode = 'create'; pinMax = 6;
       setTitle('OPEN YOUR VAULT');
       sub.textContent = 'Name your wallet and set a 4-6 digit PIN. All data is encrypted with Web Crypto AES-256-GCM.';
-      nameWrap.hidden = false; demoBtn.hidden = false; demoBtn.textContent = 'Explore Demo / Skip'; forgot.hidden = true;
+      nameWrap.hidden = false; demoBtn.hidden = false; demoBtn.textContent = 'Continue without PIN'; forgot.hidden = true;
+      if (switchBtn) switchBtn.hidden = false;
       pinLab.textContent = 'CHOOSE A PIN (4 TO 6 DIGITS)';
       submitT.textContent = 'Create encrypted vault';
       fine.textContent = 'Derives an AES-256-GCM key with PBKDF2 (100,000 iterations). Plaintext is never stored.';
@@ -435,15 +453,23 @@
 
   demoBtn.addEventListener('click', function () { success(true); });
 
+  if (switchBtn) {
+    switchBtn.addEventListener('click', function () {
+      emit('ef:open-auth', { fromGate: true });
+    });
+  }
+
   forgot.addEventListener('click', function () {
     if (!forgot.classList.contains('sure')) {
-      forgot.classList.add('sure'); forgot.textContent = 'This erases everything on this device. Click again to confirm.';
+      forgot.classList.add('sure'); forgot.textContent = 'This erases this account\u2019s data on this device. Click again to confirm.';
       clearTimeout(forgotTimer);
       forgotTimer = setTimeout(function () { forgot.classList.remove('sure'); forgot.textContent = 'Forgot your passcode? Erase this wallet'; }, 5000);
       return;
     }
     try {
-      ['trueledger.v2', 'expenseflow.v2', 'trueledger.vault', LOCK_KEY, 'expenseflow.lock', 'tl-onboarded', 'ef-onboarded', 'trueledger.security.lockout', 'trueledger.pin_len', 'trueledger.auth_session'].forEach(function (k) { localStorage.removeItem(k); });
+      var Sec = window.EF && window.EF.Security;
+      if (Sec && Sec.clearUserData) Sec.clearUserData();
+      if (Sec && Sec.signOutAccount) Sec.signOutAccount();
       sessionStorage.clear();
     } catch (e) {}
     location.reload();
@@ -524,12 +550,13 @@
     function finish() {
       if (pmMode === 'remove') {
         try {
-          localStorage.removeItem(LOCK_KEY);
-          localStorage.removeItem('trueledger.pin_len');
+          var uid = (Sec && Sec.getActiveUserId) ? Sec.getActiveUserId() : 'guest';
+          localStorage.removeItem(lockKey());
+          localStorage.removeItem(pinLenKey());
           if (Sec) {
             Sec.lockVault();
-            localStorage.removeItem('trueledger.vault');
-            if (EF.Store && EF.Store.state) localStorage.setItem('trueledger.v2', JSON.stringify(EF.Store.state));
+            localStorage.removeItem(Sec.scopedKey('trueledger.vault', uid));
+            if (EF.Store && EF.Store.state) localStorage.setItem('trueledger.v2.' + uid, JSON.stringify(EF.Store.state));
           }
         } catch (er) {}
         emit('ef:toast', 'PIN removed. Ledger unencrypted.');
@@ -557,8 +584,7 @@
     if (hasAnyLock()) {
       if (cur.length < 4) return pmError('Enter your current PIN.');
       if (Sec && Sec.hasVault()) {
-        var rawVaultStr = localStorage.getItem('trueledger.vault');
-        var rawVault = rawVaultStr ? JSON.parse(rawVaultStr) : null;
+        var rawVault = Sec.getRawVault();
         if (!rawVault) return finish();
         Sec.deriveKey(cur, rawVault.salt)
           .then(function (key) {
@@ -592,6 +618,18 @@
   window.TL.Gate = window.EF.Gate = {
     lock: lock,
     hasPin: function () { return hasAnyLock(); },
+    refreshLockUI: refreshLockUI,
+    refreshForUser: function () {
+      refreshLockUI();
+      if (hasAnyLock()) {
+        lock();
+      } else {
+        root.classList.remove('gate-lock');
+        setInert(false);
+        gate.classList.remove('show', 'in', 'leaving', 'err');
+        stopLoop();
+      }
+    },
     unlockWithSession: function () {
       var Sec = window.EF && window.EF.Security;
       if (Sec && Sec.resetFailedAttempts) Sec.resetFailedAttempts();

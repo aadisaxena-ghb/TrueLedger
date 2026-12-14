@@ -562,6 +562,7 @@ html.theme-anim,html.theme-anim *,html.theme-anim *::before,html.theme-anim *::a
   }
   .bar-actions .jump-btn,
   .bar-actions .download-btn-bar,
+  .bar-actions .account-bar-btn,
   .bar-actions #sound-btn,
   .bar-actions #theme-btn,
   .bar-actions .add-btn {
@@ -621,8 +622,35 @@ html.theme-anim,html.theme-anim *,html.theme-anim *::before,html.theme-anim *::a
     background: linear-gradient(145deg, #1b1c21 0%, #111215 100%);
     border: 1px solid var(--line-strong);
     border-radius: 18px;
-    padding: 20px 18px 18px;
+    padding: 16px 18px 18px;
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  }
+  .mob-user-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .mob-user-label {
+    font-size: 11px;
+    color: var(--steel);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mob-user-btn {
+    flex-shrink: 0;
+    padding: 5px 10px;
+    font-size: 11px;
+    border-radius: 20px;
+    background: rgba(232, 229, 223, 0.08);
+    border: 1px solid var(--line-strong);
+    color: var(--bone);
+    cursor: pointer;
   }
   .mob-hero-top {
     display: flex;
@@ -1726,6 +1754,64 @@ body.gold-tycoon .title {
 }
 .vault-divider span {
   padding: 0 10px;
+}
+
+/* Multi-User Account & Sync Modal */
+.account-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ca-saved-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.ca-saved-title {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--steel);
+}
+.ca-saved-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ca-user-chip {
+  font: 400 11px/1.2 var(--mono);
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  color: var(--bone);
+  cursor: pointer;
+  text-align: left;
+}
+.ca-user-chip.active {
+  border-color: var(--pink);
+  color: var(--pink);
+}
+.ca-user-chip.danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+.ca-sb-details {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.ca-sb-details summary {
+  font-size: 11px;
+  color: var(--steel);
+  cursor: pointer;
+}
+.ca-sb-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
 }
 
 @media (prefers-reduced-motion:reduce){

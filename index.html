@@ -15,7 +15,13 @@ var rm=matchMedia("(prefers-reduced-motion: reduce)").matches;
 if(!no&&!rm&&(force||S.getItem("ef-intro")!=="1"))d.classList.add("intro-lock");
 function hasRealLock(){
   try{
-    var v=L.getItem("trueledger.vault"),k=L.getItem("trueledger.lock")||L.getItem("expenseflow.lock");
+    var uid=L.getItem("trueledger.active_user")||"guest";
+    var v=L.getItem("trueledger.vault."+uid)||L.getItem("trueledger.vault");
+    var k=L.getItem("trueledger.lock."+uid)||L.getItem("trueledger.lock")||L.getItem("expenseflow.lock");
+    if(uid!=="guest"){
+      v=L.getItem("trueledger.vault."+uid);
+      k=L.getItem("trueledger.lock."+uid);
+    }
     return !!((v&&v!=="null"&&v!=="undefined"&&v.length>8)||(k&&k!=="null"&&k!=="undefined"&&k.length>8));
   }catch(e){return false;}
 }
@@ -110,7 +116,10 @@ setTimeout(function(){d.classList.remove("intro-lock");d.classList.remove("gate-
       <button type="button" class="g-btn g-ghost" id="g-demo" data-cursor="DEMO">Quick demo access</button>
     </form>
 
-    <button type="button" class="g-forgot" id="g-forgot">Forgot your passcode? Erase this wallet</button>
+    <div class="g-foot-links">
+      <button type="button" class="g-forgot" id="g-switch">Switch account / Sign in</button>
+      <button type="button" class="g-forgot" id="g-forgot">Forgot your passcode? Erase this wallet</button>
+    </div>
     <p class="g-fine" id="g-fine"></p>
   </div>
 
@@ -137,6 +146,7 @@ setTimeout(function(){d.classList.remove("intro-lock");d.classList.remove("gate-
     <button class="download-btn-bar" id="bar-download-btn" type="button" aria-label="Install App"><span class="dl-arrow">↓</span> Install App</button>
     <button class="text-btn" id="sound-btn" type="button" aria-pressed="false" title="Toggle audio effects"><span class="sound-icon">🔇</span> Sound: OFF</button>
     <button class="text-btn" id="theme-btn" type="button" aria-pressed="false">Go light</button>
+    <button class="text-btn icon-btn account-bar-btn" id="account-pill-btn" type="button" aria-label="Account & Profiles"><span class="btn-icon">👤</span><span class="btn-text" id="account-pill-label">Sign in</span></button>
     <button class="text-btn icon-btn" id="settings-btn" type="button" aria-label="Settings"><span class="btn-icon">⚙️</span><span class="btn-text">Settings</span></button>
     <button class="add-btn" id="add-btn" type="button">+ Add entry</button>
   </div>
@@ -155,6 +165,10 @@ setTimeout(function(){d.classList.remove("intro-lock");d.classList.remove("gate-
     <!-- Mobile-First Quick Dashboard Header (Visible on phones) -->
     <div class="mobile-dashboard-hero" id="mob-hero">
       <div class="mob-hero-card">
+        <div class="mob-user-bar">
+          <span class="mono mob-user-label" id="mob-user-label">Guest · Clean Slate</span>
+          <button type="button" class="mob-user-btn mono" id="mob-account-btn">Sign in / Switch</button>
+        </div>
         <div class="mob-hero-top">
           <span class="mono mob-hero-sub">AVAILABLE BALANCE</span>
           <strong class="mob-hero-val num money" id="mob-balance">0</strong>
@@ -937,7 +951,15 @@ setTimeout(function(){d.classList.remove("intro-lock");d.classList.remove("gate-
       <h3 id="cloud-auth-title">Account Sign-in (Once)</h3>
       <button type="button" class="x" data-close aria-label="Close">&times;</button>
     </header>
-    <p class="mono repeat-hint">Sign in once to activate cloud sync and account recovery. You won't have to enter your password again — just use your PIN to open the vault.</p>
+    <p class="mono repeat-hint">Each account has its own separate ledger starting at 0, PIN lock, and encrypted vault. Sign in once — then unlock with your PIN on future visits.</p>
+    <div id="ca-saved-wrap" class="ca-saved-wrap" hidden>
+      <span class="mono ca-saved-title">Saved accounts on this device</span>
+      <div id="ca-saved-list" class="ca-saved-list"></div>
+    </div>
+    <label class="field" id="ca-name-wrap">
+      <span class="mono">Your Name (for new account)</span>
+      <input type="text" id="ca-name" maxlength="32" placeholder="e.g. Aadi" autocomplete="name">
+    </label>
     <label class="field">
       <span class="mono">Email Address</span>
       <input type="email" id="ca-email" placeholder="you@domain.com" autocomplete="email" required>
@@ -946,6 +968,20 @@ setTimeout(function(){d.classList.remove("intro-lock");d.classList.remove("gate-
       <span class="mono">Password</span>
       <input type="password" id="ca-pass" placeholder="Password (min 6 characters)" autocomplete="current-password" required>
     </label>
+    <details class="ca-sb-details" id="ca-sb-details">
+      <summary class="mono">Optional: Supabase Cloud Sync Config</summary>
+      <div class="ca-sb-fields">
+        <label class="field">
+          <span class="mono">Supabase Project URL</span>
+          <input type="url" id="ca-sb-url" placeholder="https://xxxx.supabase.co" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="mono">Supabase Anon Key</span>
+          <input type="password" id="ca-sb-key" placeholder="eyJhbGci..." autocomplete="off">
+        </label>
+        <button type="button" class="ghost-btn small" id="ca-sb-save-btn">Save Supabase Config</button>
+      </div>
+    </details>
     <p class="form-error mono" id="ca-error" role="alert" hidden></p>
     <footer class="modal-foot">
       <button type="button" class="ghost-btn" data-close>Cancel</button>
