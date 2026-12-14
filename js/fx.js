@@ -8,6 +8,7 @@
   window.TL = window.EF = window.TL || window.EF || {};
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var finePointer = window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches;
+  var isCompact = function () { return window.innerWidth <= 768; };
   var NUM_SEL = '#s-income, #s-spent, #s-net, #s-balance, #h-balance, #h-spent, .stat .v, .acc-bal, .goal-amt';
 
   /* 1. Web Audio Synthesizer */
@@ -93,6 +94,7 @@
     var velocity = 0, targetLean = 0, currentLean = 0, extraSpeed = 0;
 
     function init() {
+      if (isCompact()) return;
       var m1 = document.getElementById('marquee-1'), m2 = document.getElementById('marquee-2');
       if (m1) bands.push({ el: m1, dir: -1, offset: 0, tracks: m1.querySelectorAll('.marquee-track') });
       if (m2) bands.push({ el: m2, dir: 1, offset: 0, tracks: m2.querySelectorAll('.marquee-track') });
@@ -128,6 +130,7 @@
   var DriftWordsManager = (function () {
     var words = [];
     function init() {
+      if (isCompact()) return;
       words = [];
       document.querySelectorAll('.drift-word').forEach(function (node) {
         words.push({ el: node, section: node.closest('section') || node.parentElement, drift: parseFloat(node.getAttribute('data-drift') || '0.2') });
@@ -193,7 +196,7 @@
   var NumberDecoder = (function () {
     var GLYPHS = '0123456789$₹€£%#*+-/!X_~';
     function scramble(el, targetText, duration) {
-      if (!el || reduce) { if (el) el.textContent = targetText; return; }
+      if (!el || reduce || isCompact()) { if (el) el.textContent = targetText; return; }
       targetText = String(targetText || el.textContent || '').trim();
       if (!targetText) return;
       var len = targetText.length, startTime = performance.now(), lastSound = 0;
@@ -249,7 +252,13 @@
       scanDOM();
     }
     function scanDOM() {
-      if (!observer) return;
+      if (isCompact() || !observer) {
+        document.querySelectorAll('.scan-ready').forEach(function (el) {
+          el.classList.remove('scan-ready');
+          el.classList.add('scanned');
+        });
+        return;
+      }
       document.querySelectorAll('.tx-list .tx, .acc-list .acc, .goal-list .goal, .cats .cat').forEach(function (el, idx) {
         if (!el.classList.contains('scanned')) {
           el.classList.add('scan-ready');

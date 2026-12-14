@@ -1036,7 +1036,7 @@
       es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
     }, { threshold: 0.4 }) : null;
     document.querySelectorAll('[data-kin], .end').forEach(function (el) {
-      if (io) io.observe(el); else el.classList.add('in');
+      if (io && window.innerWidth > 768) io.observe(el); else el.classList.add('in');
     });
   }
 
@@ -1584,6 +1584,10 @@
       e.preventDefault();
       deferredInstallPrompt = e;
       updateInstallUI(false);
+      var b = $('pwa-banner');
+      var closed = false;
+      try { closed = sessionStorage.getItem('tl-banner-closed') === '1'; } catch (err) {}
+      if (b && !isStandalone() && !closed) b.hidden = false;
     });
     window.addEventListener('appinstalled', function () {
       deferredInstallPrompt = null;
@@ -1606,9 +1610,9 @@
     }
     updateInstallUI(isStandalone());
 
-    // Smart install banner
+    // Smart install banner (desktop fallback; mobile shows only when installable via beforeinstallprompt)
     var banner = $('pwa-banner');
-    if (banner && !isStandalone()) {
+    if (banner && !isStandalone() && window.innerWidth > 768) {
       var closed = false;
       try { closed = sessionStorage.getItem('tl-banner-closed') === '1'; } catch (e) {}
       if (!closed) {
