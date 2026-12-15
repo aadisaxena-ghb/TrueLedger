@@ -162,21 +162,82 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
     <a href="#goals">Goals</a>
     <a href="#ledger">Ledger</a>
     <a href="#insights">Insights</a>
-    <a href="#download" class="nav-dl">Get App</a>
   </nav>
   <div class="bar-actions">
-    <button class="text-btn jump-btn" id="jump-btn" type="button" aria-label="Open command palette">Jump (Ctrl K)</button>
-    <button class="text-btn parse-sms-bar-btn" id="parse-sms-btn" type="button" aria-label="Parse Bank SMS"><span class="flash-icon">⚡</span> <span class="btn-text">Paste SMS</span></button>
-    <button class="text-btn review-queue-bar-btn" id="review-queue-btn" type="button" aria-label="Review Queue" hidden><span class="rq-dot">●</span> Review <b id="rq-badge-count">0</b></button>
-    <button class="text-btn icon-btn" id="privacy-btn" type="button" aria-pressed="false" title="Toggle privacy"><span class="btn-icon">👁️</span><span class="btn-text">Hide</span></button>
-    <button class="download-btn-bar" id="bar-download-btn" type="button" aria-label="Install App"><span class="dl-arrow">↓</span> Install App</button>
-    <button class="text-btn" id="sound-btn" type="button" aria-pressed="false" title="Toggle audio effects"><span class="sound-icon">🔇</span> Sound: OFF</button>
-    <button class="text-btn" id="theme-btn" type="button" aria-pressed="false">Go light</button>
-    <button class="text-btn icon-btn account-bar-btn" id="account-pill-btn" type="button" aria-label="Account & Profiles"><span class="btn-icon">👤</span><span class="btn-text" id="account-pill-label">Sign in</span></button>
-    <button class="text-btn icon-btn" id="settings-btn" type="button" aria-label="Settings"><span class="btn-icon">⚙️</span><span class="btn-text">Settings</span></button>
-    <button class="add-btn" id="add-btn" type="button">+ Add entry</button>
+    <button class="menu-btn" id="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="side-menu">
+      <span class="menu-lines" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span class="menu-btn-label">Menu</span>
+      <span class="menu-rq-badge" id="menu-rq-badge" hidden>0</span>
+    </button>
   </div>
 </header>
+
+<div class="side-menu-backdrop" id="side-menu-backdrop" hidden></div>
+<aside class="side-menu" id="side-menu" aria-label="Navigation & Tools Menu" aria-hidden="true">
+  <div class="side-menu-head">
+    <div class="side-menu-brand">
+      <span class="mono side-menu-kicker">TRUELEDGER // MENU</span>
+      <strong class="side-menu-title">OPTIONS</strong>
+    </div>
+    <button type="button" class="x side-menu-close" id="side-menu-close" aria-label="Close menu">&times;</button>
+  </div>
+
+  <div class="side-menu-body">
+    <div class="side-menu-section">
+      <button class="add-btn side-menu-primary" id="add-btn" type="button">+ Add entry</button>
+      <button class="text-btn review-queue-bar-btn side-menu-item side-menu-rq" id="review-queue-btn" type="button" aria-label="Review Queue" hidden>
+        <span class="sm-ico"><span class="rq-dot">●</span></span>
+        <span class="sm-label">Review Queue</span>
+        <b class="sm-badge" id="rq-badge-count">0</b>
+      </button>
+    </div>
+
+    <div class="side-menu-group">
+      <span class="mono side-menu-group-label">TOOLS &amp; SHORTCUTS</span>
+      <button class="text-btn jump-btn side-menu-item" id="jump-btn" type="button" aria-label="Open command palette">
+        <span class="sm-ico">⌕</span>
+        <span class="sm-label">Jump (Ctrl K)</span>
+      </button>
+      <button class="text-btn parse-sms-bar-btn side-menu-item" id="parse-sms-btn" type="button" aria-label="Parse Bank SMS">
+        <span class="flash-icon sm-ico">⚡</span>
+        <span class="btn-text sm-label">Paste SMS</span>
+      </button>
+      <a href="#goals" class="side-menu-item side-menu-link side-menu-mob-only">
+        <span class="sm-ico">◎</span>
+        <span class="sm-label">Goals</span>
+      </a>
+      <a href="#download" class="side-menu-item side-menu-link nav-dl">
+        <span class="sm-ico">↓</span>
+        <span class="sm-label">Get App</span>
+      </a>
+      <button class="download-btn-bar side-menu-item side-menu-install" id="bar-download-btn" type="button" aria-label="Install App">
+        <span class="dl-arrow sm-ico">↓</span>
+        <span class="sm-label">Install App</span>
+      </button>
+    </div>
+
+    <div class="side-menu-group">
+      <span class="mono side-menu-group-label">PREFERENCES</span>
+      <button class="text-btn icon-btn side-menu-item" id="privacy-btn" type="button" aria-pressed="false" title="Toggle privacy">
+        <span class="btn-icon">👁️</span><span class="btn-text">Hide numbers</span>
+      </button>
+      <button class="text-btn side-menu-item" id="sound-btn" type="button" aria-pressed="false" title="Toggle audio effects">
+        <span class="sound-icon">🔇</span> Sound: OFF
+      </button>
+      <button class="text-btn side-menu-item side-menu-theme" id="theme-btn" type="button" aria-pressed="false">Go light</button>
+    </div>
+
+    <div class="side-menu-group">
+      <span class="mono side-menu-group-label">ACCOUNT &amp; SYSTEM</span>
+      <button class="text-btn icon-btn account-bar-btn side-menu-item" id="account-pill-btn" type="button" aria-label="Account & Profiles">
+        <span class="btn-icon">👤</span><span class="btn-text" id="account-pill-label">Sign in</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item" id="settings-btn" type="button" aria-label="Settings">
+        <span class="btn-icon">⚙️</span><span class="btn-text">Settings</span>
+      </button>
+    </div>
+  </div>
+</aside>
 
 <!-- ============ HERO: scroll-scrubbed wallet ============ -->
 <section class="hero" id="top" aria-label="Introduction">

@@ -1308,6 +1308,11 @@
       var rqCountEl = $('rq-badge-count');
       if (rqCountEl) rqCountEl.textContent = rqCount;
     }
+    var menuRq = $('menu-rq-badge');
+    if (menuRq) {
+      menuRq.hidden = rqCount === 0;
+      menuRq.textContent = rqCount;
+    }
     document.body.classList.toggle('privacy', !!state.privacy);
     var pb = $('privacy-btn');
     if (pb) {
@@ -1600,12 +1605,51 @@
     if (m) m.setAttribute('content', t === 'light' ? '#f2efe9' : '#0d0e10');
   }
 
+  function setSideMenuOpen(open) {
+    var menu = $('side-menu'), backdrop = $('side-menu-backdrop'), btn = $('menu-btn');
+    if (!menu || !backdrop || !btn) return;
+    if (open) {
+      backdrop.hidden = false;
+      requestAnimationFrame(function () {
+        backdrop.classList.add('open');
+        menu.classList.add('open');
+      });
+    } else {
+      backdrop.classList.remove('open');
+      menu.classList.remove('open');
+      setTimeout(function () {
+        if (!menu.classList.contains('open')) backdrop.hidden = true;
+      }, 340);
+    }
+    btn.setAttribute('aria-expanded', String(!!open));
+    menu.setAttribute('aria-hidden', String(!open));
+  }
+  function closeSideMenu() { setSideMenuOpen(false); }
+
   /* ============ WIRING ============ */
   function init() {
     splitTitles();
     EF.Hero.init();
 
     S.subscribe(render);
+
+    // header / side menu
+    if ($('menu-btn')) {
+      $('menu-btn').addEventListener('click', function () {
+        var menu = $('side-menu');
+        setSideMenuOpen(!(menu && menu.classList.contains('open')));
+      });
+    }
+    if ($('side-menu-close')) $('side-menu-close').addEventListener('click', closeSideMenu);
+    if ($('side-menu-backdrop')) $('side-menu-backdrop').addEventListener('click', closeSideMenu);
+    document.querySelectorAll('#side-menu .side-menu-link, #side-menu #add-btn, #side-menu #review-queue-btn, #side-menu #parse-sms-btn, #side-menu #jump-btn, #side-menu #account-pill-btn, #side-menu #settings-btn, #side-menu #bar-download-btn').forEach(function (el) {
+      el.addEventListener('click', closeSideMenu);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && $('side-menu') && $('side-menu').classList.contains('open') && !document.querySelector('dialog[open]')) {
+        closeSideMenu();
+      }
+    });
 
     // header / global
     applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark', false);
