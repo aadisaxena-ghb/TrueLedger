@@ -1,7 +1,8 @@
 /* TrueLedger — gate.js
-   The wallet gate: a first-run "create your wallet" screen and a PIN lock.
-   Everything is local. The PIN is salted + hashed and kept in this browser only.
-   It locks the screen; it does not encrypt your data.
+   Post-intro Auth, Name Onboarding & AES-256-GCM PIN Gate:
+   1. 'auth'   : Sign in / Register with Supabase (Email or Google OAuth)
+   2. 'name'   : Ask the user's name after login/registration (+ optional 4-6 digit PIN)
+   3. 'unlock' : Returning signed-in users unlock their encrypted vault with PIN only
    ?nogate skips it. */
 (function () {
   'use strict';
@@ -17,6 +18,10 @@
 
   function $(id) { return document.getElementById(id); }
   var panel = $('g-panel'), form = $('g-form'), card = $('g-card'), word = $('g-word');
+  var eyebrowT = $('g-eyebrow-t');
+  var authWrap = $('g-auth-wrap'), tabLogin = $('g-tab-login'), tabSignup = $('g-tab-signup');
+  var googleBtn = $('g-google'), emailIn = $('g-email'), passIn = $('g-pass');
+  var sbBox = $('g-sb-box'), sbUrl = $('g-sb-url'), sbKey = $('g-sb-key'), sbSave = $('g-sb-save');
   var nameWrap = $('g-name-wrap'), nameIn = $('gt-name'), pinWrap = $('g-pin-wrap'), pinEl = $('g-pin'), pinIn = $('g-pin-input');
   var pinLab = $('g-pin-lab'), msg = $('g-msg'), submit = $('g-submit'), submitT = $('g-submit-t');
   var demoBtn = $('g-demo'), forgot = $('g-forgot'), switchBtn = $('g-switch'), fine = $('g-fine'), eye = $('g-eye');
@@ -25,7 +30,7 @@
   var pars = Array.prototype.slice.call(gate.querySelectorAll('.g-par'));
   var dotsCanvas = $('g-dots'), dctx = dotsCanvas.getContext('2d');
 
-  var mode = 'unlock', lockRec = null, pinMax = 6, busy = false, looping = false, raf = 0;
+  var mode = 'auth', authTab = 'login', lockRec = null, pinMax = 6, busy = false, looping = false, raf = 0;
   var W = 0, H = 0, dpr = 1, gs = 24;
   var mx = 0.5, my = 0.5, tmx = 0.5, tmy = 0.5, lastMove = 0, pulses = [];
   var tiles = null, forgotTimer = 0, lockTimer = 0;
@@ -67,7 +72,6 @@
   function bestAlg() { return hasSubtle() ? 'sha256' : 'fnv'; }
   function emit(name, detail) { document.dispatchEvent(new CustomEvent(name, { detail: detail })); }
 
-  /* ---------- lock existence check ---------- */
   function hasAnyLock() {
     var Sec = window.EF && window.EF.Security;
     return !!(getLock() || (Sec && Sec.hasVault()));
@@ -85,9 +89,7 @@
   }
   function bumpAttempts() {
     var Sec = window.EF && window.EF.Security;
-    if (Sec && Sec.recordFailedAttempt) {
-      return Sec.recordFailedAttempt().failedAttempts;
-    }
+    if (Sec && Sec.recordFailedAttempt) return Sec.recordFailedAttempt().failedAttempts;
     var n = 0; try { n = (+sessionStorage.getItem('ef-tries') || 0) + 1; sessionStorage.setItem('ef-tries', String(n)); if (n >= 5) { sessionStorage.setItem('ef-until', String(Date.now() + 30000)); sessionStorage.setItem('ef-tries', '0'); } } catch (e) {}
     return n;
   }
@@ -98,11 +100,12 @@
   }
   function tickLockout() {
     clearInterval(lockTimer);
+    if (mode !== 'unlock') { submit.disabled = false; return; }
     var Sec = window.EF && window.EF.Security;
     var info = Sec && Sec.getLockoutInfo ? Sec.getLockoutInfo() : null;
     if (info && info.isHardLockout) {
       submit.disabled = true;
-      say('Maximum PIN attempts reached. Re-authenticate with your account.', false);
+      say('Maximum PIN attempts reached. Switch account or re-verify.', false);
       return;
     }
     var left = lockoutLeft();
@@ -123,11 +126,25 @@
     title.setAttribute('aria-label', text);
     var words = text.split(' '), idx = 0;
     words.forEach(function (w, wi) {
-      var word = document.createElement('span'); word.className = 'kin-word'; word.setAttribute('aria-hidden', 'true');
-      w.split('').forEach(function (ch) { var s = document.createElement('span'); s.className = 'kin-ch'; s.style.setProperty('--i', idx++); s.textContent = ch; word.appendChild(s); });
-      title.appendChild(word);
+      var wordEl = document.createElement('span'); wordEl.className = 'kin-word'; wordEl.setAttribute('aria-hidden', 'true');
+      w.split('').forEach(function (ch) { var s = document.createElement('span'); s.className = 'kin-ch'; s.style.setProperty('--i', idx++); s.textContent = ch; wordEl.appendChild(s); });
+      title.appendChild(wordEl);
       if (wi < words.length - 1) title.appendChild(document.createTextNode(' '));
     });
+  }
+
+  function updateAuthTabUI() {
+    if (!tabLogin || !tabSignup) return;
+    var isLogin = authTab === 'login';
+    tabLogin.classList.toggle('on', isLogin);
+    tabSignup.classList.toggle('on', !isLogin);
+    tabLogin.setAttribute('aria-selected', String(isLogin));
+    tabSignup.setAttribute('aria-selected', String(!isLogin));
+    if (mode === 'auth') {
+      setTitle(isLogin ? 'SIGN IN' : 'CREATE ACCOUNT');
+      submitT.textContent = isLogin ? 'Sign in with Email' : 'Create account';
+      if (passIn) passIn.autocomplete = isLogin ? 'current-password' : 'new-password';
+    }
   }
 
   function setMode(m) {
@@ -136,30 +153,74 @@
     var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
     var name = '';
     try { name = (EF.Store && EF.Store.state.profile.name) || ''; } catch (e) {}
-    if (m === 'unlock' && hasAnyLock()) {
+
+    if (m === 'auth') {
+      if (eyebrowT) eyebrowT.textContent = 'TRUELEDGER // SIGN IN';
+      if (authWrap) authWrap.hidden = false;
+      nameWrap.hidden = true;
+      pinWrap.hidden = true;
+      demoBtn.hidden = true;
+      forgot.hidden = true;
+      if (switchBtn) switchBtn.hidden = true;
+      if (word) word.textContent = 'ACCESS';
+      if (sbBox && Sec && Sec.isSupabaseConfigured) {
+        var hasSb = Sec.isSupabaseConfigured();
+        sbBox.hidden = hasSb;
+        if (!hasSb && sbUrl && sbKey) {
+          var cfg = Sec.getSupabaseConfig();
+          sbUrl.value = cfg ? cfg.url : '';
+          sbKey.value = cfg ? cfg.anonKey : '';
+        }
+      }
+      sub.textContent = 'Sign in or register once with Google or Email. Each user gets an isolated ₹0 ledger.';
+      fine.textContent = 'One-time sign-in: once registered, you can set a PIN so future opens only ask for your PIN.';
+      holder.textContent = 'YOUR ACCOUNT';
+      submit.disabled = false;
+      updateAuthTabUI();
+    } else if (m === 'name') {
+      pinMax = 6;
+      if (eyebrowT) eyebrowT.textContent = 'TRUELEDGER // YOUR PROFILE';
+      if (authWrap) authWrap.hidden = true;
+      nameWrap.hidden = false;
+      pinWrap.hidden = false;
+      demoBtn.hidden = false;
+      demoBtn.textContent = 'Skip PIN & open wallet';
+      forgot.hidden = true;
+      if (switchBtn) switchBtn.hidden = false;
+      if (word) word.textContent = 'WALLET';
+      setTitle('YOUR NAME');
+      sub.textContent = 'Welcome' + (auth && auth.email ? ' (' + auth.email + ')' : '') + '! Enter your name and an optional 4-6 digit PIN for future opens.';
+      pinLab.textContent = 'OPTIONAL PIN (4 TO 6 DIGITS)';
+      submitT.textContent = 'Save name & continue';
+      fine.textContent = 'With a PIN, all local data is encrypted with AES-256-GCM (PBKDF2 100,000 iterations).';
+      var prefill = (auth && auth.name) || name || '';
+      nameIn.value = prefill;
+      holder.textContent = (prefill || 'YOUR NAME').toUpperCase();
+      submit.disabled = false;
+    } else if (m === 'unlock' && hasAnyLock()) {
       var storedLen = 6;
       try { storedLen = parseInt(localStorage.getItem(pinLenKey()) || (lockRec && lockRec.len) || '6', 10); } catch (e) {}
       pinMax = (storedLen >= 4 && storedLen <= 6) ? storedLen : 6;
+      if (eyebrowT) eyebrowT.textContent = 'TRUELEDGER // WALLET GATE';
+      if (authWrap) authWrap.hidden = true;
+      nameWrap.hidden = true;
+      pinWrap.hidden = false;
+      demoBtn.hidden = true;
+      forgot.hidden = false;
+      if (switchBtn) switchBtn.hidden = false;
+      if (word) word.textContent = 'WALLET';
       setTitle('UNLOCK VAULT');
       var userGreet = (auth && (auth.name || auth.email)) ? (auth.name || auth.email.split('@')[0]) : name;
       sub.textContent = 'Welcome back' + (userGreet ? ', ' + userGreet : '') + '. Enter your passcode to decrypt your AES-256-GCM ledger.';
-      nameWrap.hidden = true; demoBtn.hidden = true; forgot.hidden = false;
-      if (switchBtn) switchBtn.hidden = false;
       pinLab.textContent = 'VAULT PASSCODE';
       submitT.textContent = 'Unlock vault';
       fine.textContent = 'Military-grade AES-256-GCM encrypted. Your plaintext ledger is never stored.';
       holder.textContent = (userGreet || 'VAULT HOLDER').toUpperCase();
     } else {
-      mode = 'create'; pinMax = 6;
-      setTitle('OPEN YOUR VAULT');
-      sub.textContent = 'Name your wallet and set a 4-6 digit PIN. All data is encrypted with Web Crypto AES-256-GCM.';
-      nameWrap.hidden = false; demoBtn.hidden = false; demoBtn.textContent = 'Continue without PIN'; forgot.hidden = true;
-      if (switchBtn) switchBtn.hidden = false;
-      pinLab.textContent = 'CHOOSE A PIN (4 TO 6 DIGITS)';
-      submitT.textContent = 'Create encrypted vault';
-      fine.textContent = 'Derives an AES-256-GCM key with PBKDF2 (100,000 iterations). Plaintext is never stored.';
-      holder.textContent = (nameIn.value.trim() || 'YOUR NAME');
+      setMode('auth');
+      return;
     }
+
     pinIn.maxLength = pinMax; pinIn.value = '';
     cells.forEach(function (c, i) { c.hidden = i >= pinMax; });
     say('', false); updatePin(); tickLockout();
@@ -198,7 +259,6 @@
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, W, H);
     var px = mx * W, py = my * H, i;
-    c.beginPath();
     var base = new Path2D(), mid = new Path2D(), hot = new Path2D();
     for (var y = gs / 2; y < H; y += gs) {
       for (var x = gs / 2; x < W; x += gs) {
@@ -262,11 +322,18 @@
   function enter() {
     if (gate.classList.contains('in')) return;
     gate.classList.add('in');
-    setTimeout(function () { try { (mode === 'create' ? nameIn : pinIn).focus({ preventScroll: true }); } catch (e) {} }, 1300);
+    setTimeout(function () {
+      try {
+        if (mode === 'auth' && emailIn) emailIn.focus({ preventScroll: true });
+        else if (mode === 'name') nameIn.focus({ preventScroll: true });
+        else pinIn.focus({ preventScroll: true });
+      } catch (e) {}
+    }, 650);
   }
 
   function open(m) {
     setInert(true);
+    root.classList.add('gate-lock');
     gate.classList.remove('leaving', 'err', 'in');
     gate.style.webkitMaskImage = gate.style.maskImage = '';
     gate.classList.add('show');
@@ -276,7 +343,9 @@
     if (root.classList.contains('intro-lock')) {
       var go = function () { document.removeEventListener('ef:intro-dissolve', go); document.removeEventListener('ef:intro-done', go); enter(); };
       document.addEventListener('ef:intro-dissolve', go); document.addEventListener('ef:intro-done', go);
-    } else requestAnimationFrame(function () { requestAnimationFrame(enter); });
+    } else {
+      requestAnimationFrame(function () { requestAnimationFrame(enter); });
+    }
   }
 
   /* ---------- halftone exit onto the live site ---------- */
@@ -340,30 +409,61 @@
     card.classList.remove('err'); void card.offsetWidth; card.classList.add('err');
     if (panel.animate && !reduce) panel.animate([{ translate: '0 0' }, { translate: '-12px 0' }, { translate: '10px 0' }, { translate: '-8px 0' }, { translate: '6px 0' }, { translate: '0 0' }], { duration: 480, easing: 'ease-out' });
     setTimeout(function () { gate.classList.remove('err'); card.classList.remove('err'); }, 650);
-    pinIn.value = ''; updatePin();
-    try { pinIn.focus({ preventScroll: true }); } catch (e) {}
+    if (mode === 'unlock') {
+      pinIn.value = ''; updatePin();
+      try { pinIn.focus({ preventScroll: true }); } catch (e) {}
+    }
   }
 
   /* ---------- events ---------- */
+  if (tabLogin) tabLogin.addEventListener('click', function () { authTab = 'login'; updateAuthTabUI(); say('', false); });
+  if (tabSignup) tabSignup.addEventListener('click', function () { authTab = 'signup'; updateAuthTabUI(); say('', false); });
+
+  if (sbSave) {
+    sbSave.addEventListener('click', function () {
+      var Sec = window.EF && window.EF.Security;
+      if (!Sec || !Sec.setSupabaseConfig) return;
+      var url = sbUrl ? sbUrl.value.trim() : '';
+      var key = sbKey ? sbKey.value.trim() : '';
+      if (!url || !key) { fail('Enter both Supabase Project URL and Anon Key.'); return; }
+      Sec.setSupabaseConfig(url, key);
+      if (sbBox) sbBox.hidden = true;
+      say('Supabase connected! Sign in with Email or Google.', true);
+    });
+  }
+
+  if (googleBtn) {
+    googleBtn.addEventListener('click', function () {
+      var Sec = window.EF && window.EF.Security;
+      if (Sec && Sec.isSupabaseConfigured && Sec.isSupabaseConfigured()) {
+        say('Redirecting to Google...', true);
+        window.location.href = Sec.getGoogleOAuthUrl();
+      } else {
+        if (sbBox) { sbBox.hidden = false; sbBox.open = true; }
+        fail('Add your Supabase Project URL & Anon Key below to enable Google sign-in.');
+      }
+    });
+  }
+
   pinIn.addEventListener('input', function () {
     var before = pinIn.value.length;
     var v = updatePin();
     if (v.length) pulse(false);
     if (!msg.classList.contains('ok')) say('', false);
-    if (mode === 'unlock' && v.length === pinMax && before === v.length) setTimeout(function () { form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true })); }, 140);
+    if (mode === 'unlock' && v.length === pinMax && before === v.length) {
+      setTimeout(function () { form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true })); }, 140);
+    }
   });
   pinIn.addEventListener('focus', updatePin);
   pinEl.addEventListener('pointerdown', function () {
     setTimeout(function () {
       pinIn.focus();
       if (window.innerWidth < 768) {
-        setTimeout(function () {
-          try { pinEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
-        }, 120);
+        setTimeout(function () { try { pinEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} }, 120);
       }
     }, 0);
   });
-  nameIn.addEventListener('input', function () { holder.textContent = nameIn.value.trim() || 'YOUR NAME'; });
+  nameIn.addEventListener('input', function () { holder.textContent = (nameIn.value.trim() || 'YOUR NAME').toUpperCase(); });
   eye.addEventListener('click', function () {
     var on = eye.getAttribute('aria-pressed') !== 'true';
     eye.setAttribute('aria-pressed', String(on)); eye.textContent = on ? 'Hide digits' : 'Show digits';
@@ -376,86 +476,145 @@
   }, { passive: true });
   window.addEventListener('resize', function () { if (looping) sizeDots(); });
 
+  function finishNameStep(withPin) {
+    var Sec = window.EF && window.EF.Security;
+    var nm = nameIn.value.trim();
+    if (!nm) { fail('Please enter your name to continue.'); try { nameIn.focus(); } catch (e) {} return; }
+    var pin = pinIn.value.replace(/\D/g, '');
+    if (withPin && pin.length > 0 && (pin.length < 4 || pin.length > 6)) {
+      fail('PIN must be 4 to 6 digits (or tap Skip PIN).');
+      return;
+    }
+    var uid = (Sec && Sec.getActiveUserId) ? Sec.getActiveUserId() : 'guest';
+    busy = true; submit.disabled = true;
+
+    try { if (EF.Store) EF.Store.setProfile({ name: nm }); } catch (e) {}
+    if (Sec && Sec.setUserOnboarded) Sec.setUserOnboarded(uid, nm);
+    if (Sec && Sec.updateProfileNameInSupabase) Sec.updateProfileNameInSupabase(nm).catch(function () {});
+
+    if (withPin && pin.length >= 4) {
+      var salt = randomSalt(), a = bestAlg();
+      hashPin(pin, salt, a).then(function (h) {
+        saveLock({ salt: salt, hash: h, len: pin.length, alg: a });
+        if (Sec && EF.Store && EF.Store.state) return Sec.setupVault(pin, EF.Store.state, uid);
+      }).then(function () {
+        if (Sec && Sec.isSupabaseConfigured && Sec.isSupabaseConfigured()) {
+          Sec.syncVaultToSupabase().catch(function () {});
+        }
+        busy = false; submit.disabled = false; success(false);
+      }).catch(function (err) {
+        busy = false; submit.disabled = false;
+        fail(err.message || 'Failed to encrypt vault.');
+      });
+    } else {
+      busy = false; submit.disabled = false;
+      success(true);
+    }
+  }
+
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     if (busy) return;
     var Sec = window.EF && window.EF.Security;
+
+    if (mode === 'auth') {
+      var email = emailIn ? emailIn.value.trim() : '';
+      var pass = passIn ? passIn.value : '';
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail('Enter a valid email address.'); return; }
+      if (!pass || pass.length < 6) { fail('Password must be at least 6 characters.'); return; }
+
+      busy = true; submit.disabled = true;
+      say(authTab === 'signup' ? 'Creating account...' : 'Signing in...', true);
+      var op = authTab === 'signup'
+        ? Sec.signUpAccount({ email: email, password: pass })
+        : Sec.signInAccount({ email: email, password: pass });
+
+      op.then(function (res) {
+        busy = false; submit.disabled = false;
+        if (res && res.needsEmailConfirmation) {
+          authTab = 'login';
+          updateAuthTabUI();
+          say('Account created! Check your email to confirm, then sign in.', true);
+          return;
+        }
+        var u = res.user;
+        if (EF.Store && EF.Store.switchUser) EF.Store.switchUser(u.id, { name: u.name });
+        if (res.needsName || !(Sec && Sec.isUserOnboarded && Sec.isUserOnboarded(u.id))) {
+          setMode('name');
+          setTimeout(function () { try { nameIn.focus(); } catch (er) {} }, 60);
+        } else if (hasAnyLock()) {
+          setMode('unlock');
+          setTimeout(function () { try { pinIn.focus(); } catch (er) {} }, 60);
+        } else {
+          success(false);
+        }
+      }).catch(function (err) {
+        busy = false; submit.disabled = false;
+        fail((err && err.message) || 'Authentication failed.');
+      });
+      return;
+    }
+
+    if (mode === 'name') {
+      finishNameStep(true);
+      return;
+    }
+
     if (Sec && Sec.getLockoutInfo) {
       var lockInfo = Sec.getLockoutInfo();
-      if (lockInfo.isHardLockout) {
-        fail('Maximum PIN attempts reached. Re-authenticate with your account.');
-        return;
-      }
-      if (lockInfo.isLockedOut) {
-        fail('Too many tries. Try again in ' + lockInfo.remainingSeconds + 's.');
-        tickLockout();
-        return;
-      }
+      if (lockInfo.isHardLockout) { fail('Maximum PIN attempts reached. Switch account or re-verify.'); return; }
+      if (lockInfo.isLockedOut) { fail('Too many tries. Try again in ' + lockInfo.remainingSeconds + 's.'); tickLockout(); return; }
     } else if (lockoutLeft()) {
       return;
     }
 
     var pin = pinIn.value.replace(/\D/g, '');
-    if (mode === 'unlock') {
-      if (!hasAnyLock()) { setMode('create'); return; }
-      if (pin.length < 4) { fail('Enter all ' + pinMax + ' digits.'); return; }
-      busy = true; submit.disabled = true;
+    if (!hasAnyLock()) { setMode('name'); return; }
+    if (pin.length < 4) { fail('Enter all ' + pinMax + ' digits.'); return; }
+    busy = true; submit.disabled = true;
 
-      if (Sec && Sec.hasVault()) {
-        Sec.unlockVault(pin).then(function (decryptedState) {
-          busy = false; submit.disabled = false;
-          if (EF.Store && EF.Store.restoreDecryptedState) {
-            EF.Store.restoreDecryptedState(decryptedState);
-          }
-          success(false);
-        }).catch(function (err) {
-          busy = false; submit.disabled = false;
-          fail(err.message || 'Wrong passcode.');
-          tickLockout();
-        });
-      } else if (lockRec) {
-        var alg = lockRec.alg || 'sha256';
-        if (alg === 'sha256' && !hasSubtle()) { busy = false; submit.disabled = false; fail('This browser can\u2019t check the passcode on an insecure page. Open the https address.'); return; }
-        hashPin(pin, lockRec.salt, alg).then(function (h) {
-          if (h === lockRec.hash) {
-            if (Sec && EF.Store && EF.Store.state) {
-              Sec.setupVault(pin, EF.Store.state).catch(function () {});
-            }
-            busy = false; submit.disabled = false;
-            success(false);
-          } else {
-            busy = false; submit.disabled = false;
-            var n = bumpAttempts();
-            if (lockoutLeft()) { fail('Too many tries. Try again in 30s.'); tickLockout(); }
-            else fail('Wrong passcode. ' + (5 - n) + (5 - n === 1 ? ' try' : ' tries') + ' left.');
-          }
-        });
-      }
-    } else {
-      if (pin.length < 4 || pin.length > 6) { fail('Choose 4 to 6 digits.'); return; }
-      busy = true; submit.disabled = true;
-      var salt = randomSalt(), a = bestAlg();
-      hashPin(pin, salt, a).then(function (h) {
-        saveLock({ salt: salt, hash: h, len: pin.length, alg: a });
-        var nm = nameIn.value.trim();
-        try { if (nm && EF.Store) EF.Store.setProfile({ name: nm }); } catch (er) {}
-        if (Sec && EF.Store && EF.Store.state) {
-          return Sec.setupVault(pin, EF.Store.state);
-        }
-      }).then(function () {
-        busy = false; submit.disabled = false; success(false);
+    if (Sec && Sec.hasVault()) {
+      Sec.unlockVault(pin).then(function (decryptedState) {
+        busy = false; submit.disabled = false;
+        if (EF.Store && EF.Store.restoreDecryptedState) EF.Store.restoreDecryptedState(decryptedState);
+        success(false);
       }).catch(function (err) {
         busy = false; submit.disabled = false;
-        fail(err.message || 'Failed to initialize encrypted vault.');
+        fail(err.message || 'Wrong passcode.');
+        tickLockout();
+      });
+    } else if (lockRec) {
+      var alg = lockRec.alg || 'sha256';
+      if (alg === 'sha256' && !hasSubtle()) { busy = false; submit.disabled = false; fail('Open the HTTPS page to verify passcode.'); return; }
+      hashPin(pin, lockRec.salt, alg).then(function (h) {
+        if (h === lockRec.hash) {
+          if (Sec && EF.Store && EF.Store.state) Sec.setupVault(pin, EF.Store.state).catch(function () {});
+          busy = false; submit.disabled = false;
+          success(false);
+        } else {
+          busy = false; submit.disabled = false;
+          var n = bumpAttempts();
+          if (lockoutLeft()) { fail('Too many tries. Try again in 30s.'); tickLockout(); }
+          else fail('Wrong passcode. ' + (5 - n) + (5 - n === 1 ? ' try' : ' tries') + ' left.');
+        }
       });
     }
   });
 
-  demoBtn.addEventListener('click', function () { success(true); });
+  demoBtn.addEventListener('click', function () {
+    if (mode === 'name') {
+      finishNameStep(false);
+    } else {
+      success(true);
+    }
+  });
 
   if (switchBtn) {
     switchBtn.addEventListener('click', function () {
-      emit('ef:open-auth', { fromGate: true });
+      var Sec = window.EF && window.EF.Security;
+      if (Sec && Sec.signOutAccount) Sec.signOutAccount();
+      if (EF.Store && EF.Store.switchUser) EF.Store.switchUser('guest');
+      setMode('auth');
     });
   }
 
@@ -476,14 +635,14 @@
   });
 
   /* ---------- public API ---------- */
-  function lock() {
+  function lock(targetMode) {
     var Sec = window.EF && window.EF.Security;
-    if (!hasAnyLock()) return;
+    if (!targetMode && !hasAnyLock()) return;
     if (Sec && Sec.lockVault) Sec.lockVault();
     try { sessionStorage.removeItem('ef-unlocked'); } catch (e) {}
     root.classList.add('gate-lock');
     window.scrollTo(0, 0);
-    open('unlock');
+    open(targetMode || 'unlock');
     lastMove = 0;
   }
 
@@ -587,15 +746,9 @@
         var rawVault = Sec.getRawVault();
         if (!rawVault) return finish();
         Sec.deriveKey(cur, rawVault.salt)
-          .then(function (key) {
-            return Sec.decryptPayload(rawVault, key);
-          })
-          .then(function () {
-            finish();
-          })
-          .catch(function () {
-            pmError('Current PIN is incorrect.');
-          });
+          .then(function (key) { return Sec.decryptPayload(rawVault, key); })
+          .then(function () { finish(); })
+          .catch(function () { pmError('Current PIN is incorrect.'); });
       } else if (rec) {
         hashPin(cur, rec.salt, rec.alg || 'sha256').then(function (h) {
           if (h !== rec.hash) pmError('That current PIN is wrong.');
@@ -611,7 +764,7 @@
 
   $('lock-set').addEventListener('click', function () { openPinModal('set'); });
   $('lock-remove').addEventListener('click', function () { openPinModal('remove'); });
-  $('lock-now').addEventListener('click', function () { if (settingsModal.open) settingsModal.close(); setTimeout(lock, 60); });
+  $('lock-now').addEventListener('click', function () { if (settingsModal.open) settingsModal.close(); setTimeout(function () { lock(); }, 60); });
   new MutationObserver(function () { if (settingsModal.open) refreshLockUI(); }).observe(settingsModal, { attributes: true, attributeFilter: ['open'] });
   refreshLockUI();
 
@@ -621,8 +774,14 @@
     refreshLockUI: refreshLockUI,
     refreshForUser: function () {
       refreshLockUI();
-      if (hasAnyLock()) {
-        lock();
+      var Sec = window.EF && window.EF.Security;
+      var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+      if (!auth) {
+        lock('auth');
+      } else if (Sec && Sec.isUserOnboarded && !Sec.isUserOnboarded(auth.id)) {
+        lock('name');
+      } else if (hasAnyLock() && sessionStorage.getItem('ef-unlocked') !== '1') {
+        lock('unlock');
       } else {
         root.classList.remove('gate-lock');
         setInert(false);
@@ -639,15 +798,50 @@
   };
 
   /* ---------- go ---------- */
-  if (root.classList.contains('gate-lock')) {
-    if (hasAnyLock()) {
-      try { open('unlock'); }
-      catch (e) { root.classList.remove('gate-lock'); setInert(false); }
+  (function bootGate() {
+    var Sec = window.EF && window.EF.Security;
+    var hasOAuth = /[#&](?:access_token|error_description)=/.test(location.hash) || /[?&]error_description=/.test(location.search);
+    if (hasOAuth && Sec && Sec.handleOAuthCallback) {
+      open('auth');
+      say('Completing Google sign-in...', true);
+      busy = true; submit.disabled = true;
+      Sec.handleOAuthCallback().then(function (res) {
+        busy = false; submit.disabled = false;
+        if (!res) { setMode('auth'); return; }
+        if (res.error) { fail(res.error); return; }
+        var u = res.user;
+        if (EF.Store && EF.Store.switchUser) EF.Store.switchUser(u.id, { name: u.name });
+        if (res.needsName) {
+          setMode('name');
+          setTimeout(function () { try { nameIn.focus(); } catch (e) {} }, 60);
+        } else if (res.hasLock) {
+          setMode('unlock');
+          setTimeout(function () { try { pinIn.focus(); } catch (e) {} }, 60);
+        } else {
+          success(false);
+        }
+      }).catch(function (err) {
+        busy = false; submit.disabled = false;
+        fail((err && err.message) || 'Google sign-in failed.');
+      });
+      return;
+    }
+
+    if (root.classList.contains('gate-lock')) {
+      var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+      if (!auth) {
+        open('auth');
+      } else if (Sec && Sec.isUserOnboarded && !Sec.isUserOnboarded(auth.id)) {
+        open('name');
+      } else if (hasAnyLock()) {
+        try { open('unlock'); }
+        catch (e) { root.classList.remove('gate-lock'); setInert(false); }
+      } else {
+        root.classList.remove('gate-lock');
+        setInert(false);
+      }
     } else {
-      root.classList.remove('gate-lock');
       setInert(false);
     }
-  } else {
-    setInert(false);
-  }
+  })();
 })();

@@ -526,6 +526,7 @@
     });
     closeModal($('cat-budget-modal'));
     toast('Category spending limits saved');
+    document.addEventListener('ef:unlocked', render);
     render();
   }
 
@@ -721,6 +722,7 @@
       S.learnCategory(p.merchant, p.category);
     }
     toast('Saved. ' + S.fmt(tx.amount) + ' logged to ledger.');
+    document.addEventListener('ef:unlocked', render);
     render();
   }
 
@@ -928,11 +930,11 @@
       signOutBtn.addEventListener('click', function () {
         Sec.signOutAccount();
         S.switchUser('guest');
-        if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
         closeModal($('cloud-auth-modal'));
+        if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
         refreshCloudUI();
         render();
-        toast('Signed out. Switched to clean Guest space.');
+        toast('Signed out. Sign in with another account.');
       });
       list.appendChild(signOutBtn);
     }
@@ -1235,6 +1237,7 @@
     if (window.EF && window.EF.FX) window.EF.FX.onSaveEntry();
     ui.ym = date.slice(0, 7) > S.currentYM() ? S.currentYM() : date.slice(0, 7);
     closeModal($('entry-modal'));
+    document.addEventListener('ef:unlocked', render);
     render();
   }
 
@@ -1909,6 +1912,7 @@
     }
     window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
+    document.addEventListener('ef:unlocked', render);
     render();
   }
 

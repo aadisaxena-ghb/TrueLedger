@@ -1,11 +1,12 @@
 /* TrueLedger service worker: works offline after the first visit.
    Bump CACHE when you ship changes so everyone gets the new files. */
-var CACHE = 'trueledger-v8';
+var CACHE = 'trueledger-v9';
 var SHELL = [
   "./",
   "index.html",
   "css/style.css",
   "css/gate.css",
+  "js/supabase-config.js",
   "js/security.js",
   "js/parser.js",
   "js/store.js",

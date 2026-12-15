@@ -22,6 +22,7 @@
   var BASE_PINLEN_KEY = 'trueledger.pin_len';
   var BASE_LOCKOUT_KEY = 'trueledger.security.lockout';
   var BASE_AUTOLOCK_KEY = 'trueledger.autolock_mins';
+  var BASE_ONBOARDED_KEY = 'trueledger.onboarded';
 
   var activeKey = null; // Stored in RAM only while unlocked, wiped on lock or user switch
   var backgroundedAt = 0;
@@ -210,7 +211,7 @@
   /* ---------- Vault Management (Per User) ---------- */
   function hasVault(uid) {
     try {
-      return !!localStorage.getItem(scopedKey(BASE_VAULT_KEY, uid));
+      return !!(localStorage.getItem(scopedKey(BASE_VAULT_KEY, uid)) || localStorage.getItem(scopedKey(BASE_LOCK_KEY, uid)));
     } catch (e) {
       return false;
     }
@@ -297,6 +298,33 @@
     return activeKey !== null;
   }
 
+  function isUserOnboarded(uid) {
+    try {
+      return localStorage.getItem(scopedKey(BASE_ONBOARDED_KEY, uid)) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setUserOnboarded(uid, name) {
+    var targetUid = uid || getActiveUserId();
+    try {
+      localStorage.setItem(scopedKey(BASE_ONBOARDED_KEY, targetUid), '1');
+      if (name) {
+        var auth = getAuthSession();
+        if (auth && auth.id === targetUid) {
+          auth.name = name;
+          setAuthSession(auth);
+        }
+        var map = getUserMap();
+        if (auth && auth.email && map[normalizeEmail(auth.email)]) {
+          map[normalizeEmail(auth.email)].name = name;
+          saveUserMap(map);
+        }
+      }
+    } catch (e) {}
+  }
+
   function clearUserData(uid) {
     var targetUid = uid || getActiveUserId();
     try {
@@ -306,7 +334,8 @@
         scopedKey(BASE_LOCK_KEY, targetUid),
         scopedKey(BASE_PINLEN_KEY, targetUid),
         scopedKey(BASE_LOCKOUT_KEY, targetUid),
-        scopedKey(BASE_AUTOLOCK_KEY, targetUid)
+        scopedKey(BASE_AUTOLOCK_KEY, targetUid),
+        scopedKey(BASE_ONBOARDED_KEY, targetUid)
       ].forEach(function (k) { localStorage.removeItem(k); });
       if (targetUid === 'guest') {
         ['trueledger.v2', 'expenseflow.v2', 'trueledger.vault', 'trueledger.lock', 'expenseflow.lock', 'trueledger.pin_len', 'trueledger.security.lockout'].forEach(function (k) {
@@ -466,10 +495,109 @@
     return json;
   }
 
+  function isSupabaseConfigured() {
+    return !!getSupabaseConfig();
+  }
+
+  function getGoogleOAuthUrl() {
+    var cfg = getSupabaseConfig();
+    if (!cfg) return null;
+    var redirectTo = window.location.origin + window.location.pathname;
+    return cfg.url + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(redirectTo);
+  }
+
+  async function fetchSupabaseProfile(userId, accessToken) {
+    try {
+      var rows = await supabaseRequest('/rest/v1/user_profiles?id=eq.' + encodeURIComponent(userId) + '&select=full_name,currency,monthly_budget,pin_configured', {
+        method: 'GET',
+        token: accessToken
+      });
+      return (rows && rows.length) ? rows[0] : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function updateProfileNameInSupabase(name) {
+    var cfg = getSupabaseConfig();
+    var auth = getAuthSession();
+    if (!cfg || !auth || !auth.accessToken || !auth.id) return false;
+    try {
+      await supabaseRequest('/rest/v1/user_profiles?on_conflict=id', {
+        method: 'POST',
+        token: auth.accessToken,
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: {
+          id: auth.id,
+          email: auth.email,
+          full_name: name,
+          updated_at: new Date().toISOString()
+        }
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function handleOAuthCallback() {
+    if (typeof window === 'undefined') return null;
+    var hash = window.location.hash ? window.location.hash.slice(1) : '';
+    var search = window.location.search ? window.location.search.slice(1) : '';
+    var hp = new URLSearchParams(hash);
+    var sp = new URLSearchParams(search);
+
+    var errDesc = hp.get('error_description') || sp.get('error_description') || hp.get('error') || sp.get('error');
+    if (errDesc) {
+      try { window.history.replaceState(null, '', window.location.pathname); } catch (e) {}
+      return { error: decodeURIComponent(errDesc.replace(/\+/g, ' ')) };
+    }
+
+    var accessToken = hp.get('access_token');
+    var refreshToken = hp.get('refresh_token');
+    if (!accessToken) return null;
+
+    try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+
+    var cfg = getSupabaseConfig();
+    if (!cfg) return { error: 'Supabase configuration is missing.' };
+
+    var user = await supabaseRequest('/auth/v1/user', {
+      method: 'GET',
+      token: accessToken
+    });
+    if (!user || !user.id) return { error: 'Could not load Google user profile from Supabase.' };
+
+    var email = normalizeEmail(user.email);
+    var metaName = (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || '';
+    var prof = await fetchSupabaseProfile(user.id, accessToken);
+    var savedName = (prof && prof.full_name) || metaName;
+
+    var session = {
+      id: user.id,
+      email: email,
+      name: savedName || '',
+      avatarUrl: (user.user_metadata && (user.user_metadata.avatar_url || user.user_metadata.picture)) || '',
+      signedInAt: new Date().toISOString(),
+      provider: 'google',
+      accessToken: accessToken,
+      refreshToken: refreshToken
+    };
+    setAuthSession(session);
+    resetFailedAttempts(user.id);
+
+    // Pull encrypted vault from Supabase if user has one from another device
+    try { await pullVaultFromSupabase(); } catch (e) {}
+
+    var hasLock = !!(localStorage.getItem(scopedKey(BASE_VAULT_KEY, user.id)) || localStorage.getItem(scopedKey(BASE_LOCK_KEY, user.id)));
+    var needsName = !isUserOnboarded(user.id);
+    return { user: session, needsName: needsName, hasLock: hasLock };
+  }
+
   async function signUpAccount(opts) {
     var email = normalizeEmail(opts.email);
     var password = String(opts.password || '');
-    var name = String(opts.name || '').trim() || email.split('@')[0];
+    var name = String(opts.name || '').trim();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Please enter a valid email address.');
     if (password.length < 6) throw new Error('Password must be at least 6 characters.');
 
@@ -479,14 +607,20 @@
     var refreshToken = null;
 
     if (cfg) {
+      var body = { email: email, password: password };
+      if (name) body.data = { full_name: name };
       var data = await supabaseRequest('/auth/v1/signup', {
         method: 'POST',
-        body: { email: email, password: password, data: { full_name: name } }
+        body: body
       });
       if (data && data.user && data.user.id) {
         userId = data.user.id;
         accessToken = data.access_token || (data.session && data.session.access_token) || null;
         refreshToken = data.refresh_token || (data.session && data.session.refresh_token) || null;
+        // If email confirmation is enabled in Supabase, accessToken is null
+        if (!accessToken) {
+          return { user: { id: userId, email: email }, needsEmailConfirmation: true };
+        }
       } else {
         throw new Error('Could not create Supabase account.');
       }
@@ -527,7 +661,7 @@
     resetFailedAttempts(userId);
     try { sessionStorage.removeItem('ef-unlocked'); } catch (e) {}
 
-    return { user: session, isNew: true, hasLock: false };
+    return { user: session, isNew: true, needsName: !name, hasLock: false };
   }
 
   async function signInAccount(opts) {
@@ -555,9 +689,9 @@
       userId = data.user.id;
       accessToken = data.access_token || null;
       refreshToken = data.refresh_token || null;
-      name = (data.user.user_metadata && (data.user.user_metadata.full_name || data.user.user_metadata.name)) || (rec && rec.name) || email.split('@')[0];
+      var prof = await fetchSupabaseProfile(userId, accessToken);
+      name = (prof && prof.full_name) || (data.user.user_metadata && (data.user.user_metadata.full_name || data.user.user_metadata.name)) || (rec && rec.name) || '';
 
-      // Cache salted verifier locally so offline re-auth works seamlessly
       var sAlt = toHex(randomBytes(12));
       var aLg = hasCrypto() ? 'sha256' : 'fnv';
       var hAsh = await hashSecret(password, sAlt, aLg);
@@ -573,14 +707,14 @@
       saveUserMap(map);
     } else {
       if (!rec) {
-        throw new Error('No account found for ' + email + '. Tap Create Account to start your own ledger.');
+        throw new Error('No account found for ' + email + '. Tap Create Account to register.');
       }
       var checkHash = await hashSecret(password, rec.salt, rec.alg || 'sha256');
       if (checkHash !== rec.hash) {
         throw new Error('Incorrect password for ' + email + '.');
       }
       userId = rec.id;
-      name = rec.name || email.split('@')[0];
+      name = rec.name || '';
     }
 
     activeKey = null;
@@ -597,8 +731,13 @@
     resetFailedAttempts(userId);
     try { sessionStorage.removeItem('ef-unlocked'); } catch (e) {}
 
+    if (cfg && accessToken) {
+      try { await pullVaultFromSupabase(); } catch (e) {}
+    }
+
     var hasLock = !!(localStorage.getItem(scopedKey(BASE_VAULT_KEY, userId)) || localStorage.getItem(scopedKey(BASE_LOCK_KEY, userId)));
-    return { user: session, isNew: false, hasLock: hasLock };
+    var needsName = !isUserOnboarded(userId) && !name;
+    return { user: session, isNew: false, needsName: needsName, hasLock: hasLock };
   }
 
   function signOutAccount() {
@@ -679,6 +818,12 @@
     signOutAccount: signOutAccount,
     getSupabaseConfig: getSupabaseConfig,
     setSupabaseConfig: setSupabaseConfig,
+    isSupabaseConfigured: isSupabaseConfigured,
+    getGoogleOAuthUrl: getGoogleOAuthUrl,
+    handleOAuthCallback: handleOAuthCallback,
+    isUserOnboarded: isUserOnboarded,
+    setUserOnboarded: setUserOnboarded,
+    updateProfileNameInSupabase: updateProfileNameInSupabase,
     syncVaultToSupabase: syncVaultToSupabase,
     pullVaultFromSupabase: pullVaultFromSupabase
   };
