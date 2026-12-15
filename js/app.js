@@ -527,6 +527,7 @@
     closeModal($('cat-budget-modal'));
     toast('Category spending limits saved');
     document.addEventListener('ef:unlocked', render);
+    document.addEventListener('ef:lock-changed', refreshCloudUI);
     render();
   }
 
@@ -723,6 +724,7 @@
     }
     toast('Saved. ' + S.fmt(tx.amount) + ' logged to ledger.');
     document.addEventListener('ef:unlocked', render);
+    document.addEventListener('ef:lock-changed', refreshCloudUI);
     render();
   }
 
@@ -869,10 +871,42 @@
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  function setAvatar(el, label, url) {
+    if (!el) return;
+    var ch = (String(label || 'G').trim().charAt(0) || 'G').toUpperCase();
+    el.textContent = ch;
+    if (url && /^https?:\/\//i.test(url)) {
+      var img = document.createElement('img');
+      img.src = url;
+      img.alt = label || 'Avatar';
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = function () { el.textContent = ch; };
+      el.textContent = '';
+      el.appendChild(img);
+    }
+  }
+
+  function formatSyncAgo(iso) {
+    if (!iso) return '';
+    var ms = Date.now() - new Date(iso).getTime();
+    if (isNaN(ms) || ms < 0) return '';
+    var mins = Math.floor(ms / 60000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return mins + 'm ago';
+    var hrs = Math.floor(mins / 60);
+    if (hrs < 24) return hrs + 'h ago';
+    return Math.floor(hrs / 24) + 'd ago';
+  }
+
   function refreshCloudUI() {
     var Sec = window.EF && window.EF.Security;
     var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
     var uid = Sec && Sec.getActiveUserId ? Sec.getActiveUserId() : 'guest';
+    var hasPin = !!(Sec && Sec.hasVault && Sec.hasVault(uid)) || !!(window.EF && EF.Gate && EF.Gate.hasPin && EF.Gate.hasPin());
+    var isEncrypted = !!(Sec && Sec.hasVault && Sec.hasVault(uid));
+    var syncTime = '';
+    try { syncTime = localStorage.getItem('trueledger.cloud_backup_time.' + uid) || ''; } catch (e) {}
+
     var hint = $('cloud-sync-hint');
     var btn = $('cloud-auth-btn');
     var syncBtn = $('cloud-sync-now-btn');
@@ -881,23 +915,124 @@
     var mobAccBtn = $('mob-account-btn');
 
     var displayName = '';
+    var providerLabel = auth && auth.provider === 'google' ? 'Google · Supabase' : (auth && auth.provider === 'supabase' ? 'Email · Supabase' : 'Local account');
     if (auth && auth.email) {
       displayName = auth.name || (state.profile && state.profile.name) || auth.email.split('@')[0];
       if (hint) hint.innerHTML = '<span class="ok mono">● Signed in as <strong>' + escapeHtml(auth.email) + '</strong></span>. Isolated account active — subsequent visits require your PIN only.';
       if (btn) btn.textContent = 'Sign out (' + displayName + ')';
       if (syncBtn) syncBtn.hidden = false;
-      if (pillLabel) pillLabel.textContent = displayName;
+      if (pillLabel) pillLabel.textContent = 'Manage / Switch Account';
       if (mobUserLabel) mobUserLabel.textContent = '● ' + displayName + ' (' + auth.email + ')';
       if (mobAccBtn) mobAccBtn.textContent = 'Switch';
     } else {
-      var guestName = (state.profile && state.profile.name) ? state.profile.name : 'Guest';
+      displayName = (state.profile && state.profile.name) ? state.profile.name : 'Guest Account';
       if (hint) hint.textContent = 'Sign in or create an account. Each user has an isolated ledger starting at 0, PIN lock, and encrypted vault.';
       if (btn) btn.textContent = 'Sign in / Create Account';
       if (syncBtn) syncBtn.hidden = true;
-      if (pillLabel) pillLabel.textContent = uid === 'guest' ? 'Sign in' : guestName;
-      if (mobUserLabel) mobUserLabel.textContent = guestName + ' · Clean Slate';
+      if (pillLabel) pillLabel.textContent = uid === 'guest' ? 'Sign in / Create Account' : displayName;
+      if (mobUserLabel) mobUserLabel.textContent = displayName + ' · Clean Slate';
       if (mobAccBtn) mobAccBtn.textContent = 'Sign in / Switch';
     }
+
+    // Side menu Account Hub elements
+    setAvatar($('sm-account-avatar'), displayName, auth && auth.avatarUrl);
+    if ($('sm-account-name')) $('sm-account-name').textContent = displayName;
+    if ($('sm-account-sub')) $('sm-account-sub').textContent = (auth && auth.email) ? (auth.email + ' · ' + providerLabel) : 'Not signed in — data stays local';
+
+    var vaultPill = $('sm-vault-pill');
+    if (vaultPill) {
+      vaultPill.textContent = isEncrypted ? '🔒 AES-256 Encrypted' : (hasPin ? '🔐 PIN Set' : '🔓 PIN not set');
+      vaultPill.classList.toggle('ok', hasPin || isEncrypted);
+    }
+    var syncPill = $('sm-sync-pill');
+    if (syncPill) {
+      var canSync = !!(auth && auth.accessToken);
+      syncPill.hidden = !canSync;
+      if (canSync) {
+        var ago = formatSyncAgo(syncTime);
+        syncPill.textContent = ago ? ('☁️ Synced ' + ago) : '☁️ Cloud ready';
+        syncPill.classList.toggle('ok', !!ago);
+      }
+    }
+    if ($('sm-pin-label')) $('sm-pin-label').textContent = hasPin ? 'Change Vault PIN' : 'Set Vault PIN';
+    if ($('sm-lock-now-btn')) $('sm-lock-now-btn').hidden = !hasPin;
+    if ($('sm-edit-name-btn')) $('sm-edit-name-btn').hidden = !(auth && auth.email);
+    if ($('sm-cloud-sync-btn')) $('sm-cloud-sync-btn').hidden = !(auth && auth.accessToken);
+    if ($('sm-cloud-pull-btn')) $('sm-cloud-pull-btn').hidden = !(auth && auth.accessToken);
+    if ($('sm-signout-btn')) $('sm-signout-btn').hidden = !(auth && auth.email);
+
+    // Account modal active overview card
+    var activeCard = $('ca-active-card');
+    if (activeCard) {
+      activeCard.hidden = !(auth && auth.email);
+      if (auth && auth.email) {
+        setAvatar($('ca-active-avatar'), displayName, auth.avatarUrl);
+        if ($('ca-active-name')) $('ca-active-name').textContent = displayName;
+        if ($('ca-active-email')) $('ca-active-email').textContent = auth.email + ' · ' + providerLabel;
+        if ($('ca-active-stats')) {
+          var txCount = (state.transactions && state.transactions.length) || 0;
+          $('ca-active-stats').textContent = txCount + (txCount === 1 ? ' entry' : ' entries') + ' · ' + (isEncrypted ? 'AES-256-GCM Vault' : (hasPin ? 'PIN locked' : 'No PIN set'));
+        }
+        var canCloud = !!auth.accessToken;
+        if ($('ca-quick-sync')) $('ca-quick-sync').hidden = !canCloud;
+        if ($('ca-quick-pull')) $('ca-quick-pull').hidden = !canCloud;
+      }
+    }
+  }
+
+  function performSignOut(closeAccountModal) {
+    var Sec = window.EF && window.EF.Security;
+    var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+    if (!auth) return;
+    confirmDialog('Sign out of ' + escapeHtml(auth.email) + '?', 'Your encrypted ledger stays safely isolated for your account on this device. Sign back in anytime.', 'Sign out')
+      .then(function (yes) {
+        if (!yes) return;
+        Sec.signOutAccount();
+        S.switchUser('guest');
+        if (closeAccountModal && $('cloud-auth-modal').open) closeModal($('cloud-auth-modal'));
+        closeSideMenu();
+        if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
+        toast('Signed out. Your data stays saved under ' + auth.email + '.');
+        refreshCloudUI();
+        render();
+      });
+  }
+
+  function handleCloudPullNow() {
+    var Sec = window.EF && window.EF.Security;
+    if (!Sec || !Sec.pullVaultFromSupabase) return;
+    Sec.pullVaultFromSupabase().then(function (vault) {
+      if (vault && vault.data) {
+        if ($('cloud-auth-modal').open) closeModal($('cloud-auth-modal'));
+        closeSideMenu();
+        try { sessionStorage.removeItem('ef-unlocked'); } catch (e) {}
+        if (window.EF && EF.Gate && EF.Gate.lock) {
+          EF.Gate.lock('unlock');
+        }
+        toast('Cloud vault restored — enter your PIN to decrypt.');
+      } else {
+        toast('No cloud vault found yet for this account. Tap Sync Vault to Cloud after setting a PIN.');
+      }
+    }).catch(function (err) {
+      toast('Restore notice: ' + ((err && err.message) || 'Could not reach Supabase.'));
+    });
+  }
+
+  function saveInlineRename() {
+    var Sec = window.EF && window.EF.Security;
+    var input = $('sm-rename-input');
+    var box = $('sm-rename-box');
+    if (!input) return;
+    var name = input.value.trim().slice(0, 32);
+    if (!name) { toast('Please enter a name.'); return; }
+    S.setProfile({ name: name });
+    var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+    if (auth && auth.id && Sec.setUserOnboarded) Sec.setUserOnboarded(auth.id, name);
+    if (Sec && Sec.updateProfileNameInSupabase) Sec.updateProfileNameInSupabase(name);
+    if (box) box.hidden = true;
+    refreshCloudUI();
+    render();
+    toast('Display name updated to ' + name);
   }
 
   function renderSavedAccounts() {
@@ -906,7 +1041,7 @@
     if (!wrap || !list || !Sec || !Sec.listUsers) return;
     var users = Sec.listUsers();
     var auth = Sec.getAuthSession ? Sec.getAuthSession() : null;
-    if (!users.length && !auth) {
+    if (!users.length) {
       wrap.hidden = true;
       return;
     }
@@ -924,45 +1059,19 @@
       });
       list.appendChild(chip);
     });
-    if (auth) {
-      var signOutBtn = make('button', 'ca-user-chip danger', 'Sign out to Guest');
-      signOutBtn.type = 'button';
-      signOutBtn.addEventListener('click', function () {
-        Sec.signOutAccount();
-        S.switchUser('guest');
-        closeModal($('cloud-auth-modal'));
-        if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
-        refreshCloudUI();
-        render();
-        toast('Signed out. Sign in with another account.');
-      });
-      list.appendChild(signOutBtn);
-    }
   }
 
   function openCloudAuth(forceModal) {
     var Sec = window.EF && window.EF.Security;
     var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
     if (auth && !forceModal) {
-      confirmDialog('Sign out of ' + escapeHtml(auth.email) + '?', 'Your encrypted ledger stays safely isolated for your account on this device. Sign back in anytime.', 'Sign out')
-        .then(function (yes) {
-          if (yes) {
-            Sec.signOutAccount();
-            S.switchUser('guest');
-            if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
-            toast('Signed out. Your data stays saved under ' + auth.email + '.');
-            refreshCloudUI();
-            render();
-          }
-        });
+      performSignOut(false);
       return;
     }
     if ($('ca-name')) $('ca-name').value = '';
     $('ca-email').value = '';
     $('ca-pass').value = '';
-    var cfg = Sec && Sec.getSupabaseConfig ? Sec.getSupabaseConfig() : null;
-    if ($('ca-sb-url')) $('ca-sb-url').value = cfg ? cfg.url : '';
-    if ($('ca-sb-key')) $('ca-sb-key').value = cfg ? cfg.anonKey : '';
+    refreshCloudUI();
     renderSavedAccounts();
     showErr('ca-error');
     openModal($('cloud-auth-modal'));
@@ -1018,6 +1127,8 @@
     var cfg = Sec && Sec.getSupabaseConfig ? Sec.getSupabaseConfig() : null;
     if (cfg && Sec.syncVaultToSupabase) {
       Sec.syncVaultToSupabase().then(function () {
+        try { localStorage.setItem('trueledger.cloud_backup_time.' + uid, new Date().toISOString()); } catch (e) {}
+        refreshCloudUI();
         toast('☁️ Encrypted vault synced to Supabase!');
       }).catch(function (err) {
         toast('Sync notice: ' + (err.message || 'Check Supabase settings'));
@@ -1238,6 +1349,7 @@
     ui.ym = date.slice(0, 7) > S.currentYM() ? S.currentYM() : date.slice(0, 7);
     closeModal($('entry-modal'));
     document.addEventListener('ef:unlocked', render);
+    document.addEventListener('ef:lock-changed', refreshCloudUI);
     render();
   }
 
@@ -1923,19 +2035,71 @@
     if ($('account-pill-btn')) $('account-pill-btn').addEventListener('click', function () { openCloudAuth(true); });
     if ($('mob-account-btn')) $('mob-account-btn').addEventListener('click', function () { openCloudAuth(true); });
     document.addEventListener('ef:open-auth', function () { openCloudAuth(true); });
-    if ($('ca-sb-save-btn')) {
-      $('ca-sb-save-btn').addEventListener('click', function () {
+    if ($('sm-edit-name-btn')) {
+      $('sm-edit-name-btn').addEventListener('click', function () {
+        var box = $('sm-rename-box'), inp = $('sm-rename-input');
         var Sec = window.EF && window.EF.Security;
-        if (!Sec || !Sec.setSupabaseConfig) return;
-        try {
-          Sec.setSupabaseConfig($('ca-sb-url').value, $('ca-sb-key').value);
-          showErr('ca-error');
-          toast('Supabase settings saved securely.');
-        } catch (err) {
-          showErr('ca-error', (err && err.message) || 'Invalid Supabase settings.');
+        var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+        if (!box || !inp) return;
+        box.hidden = !box.hidden;
+        if (!box.hidden) {
+          inp.value = (auth && auth.name) || (state.profile && state.profile.name) || '';
+          inp.focus();
+          inp.select();
         }
       });
     }
+    if ($('sm-rename-save')) $('sm-rename-save').addEventListener('click', saveInlineRename);
+    if ($('sm-rename-cancel')) $('sm-rename-cancel').addEventListener('click', function () { if ($('sm-rename-box')) $('sm-rename-box').hidden = true; });
+    if ($('sm-rename-input')) {
+      $('sm-rename-input').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); saveInlineRename(); }
+        else if (e.key === 'Escape' && $('sm-rename-box')) { $('sm-rename-box').hidden = true; }
+      });
+    }
+    if ($('sm-pin-btn')) {
+      $('sm-pin-btn').addEventListener('click', function () {
+        closeSideMenu();
+        if (window.EF && EF.Gate && EF.Gate.openPinSetup) EF.Gate.openPinSetup();
+        else openSettings(true);
+      });
+    }
+    if ($('sm-lock-now-btn')) {
+      $('sm-lock-now-btn').addEventListener('click', function () {
+        closeSideMenu();
+        setTimeout(function () { if (window.EF && EF.Gate && EF.Gate.lock) EF.Gate.lock(); }, 60);
+      });
+    }
+    if ($('sm-cloud-sync-btn')) $('sm-cloud-sync-btn').addEventListener('click', handleCloudSyncNow);
+    if ($('sm-cloud-pull-btn')) $('sm-cloud-pull-btn').addEventListener('click', handleCloudPullNow);
+    if ($('sm-vault-backup-btn')) {
+      $('sm-vault-backup-btn').addEventListener('click', function () {
+        closeSideMenu();
+        openVaultModal();
+      });
+    }
+    if ($('sm-signout-btn')) $('sm-signout-btn').addEventListener('click', function () { performSignOut(false); });
+    if ($('ca-google-btn')) {
+      $('ca-google-btn').addEventListener('click', function () {
+        var Sec = window.EF && window.EF.Security;
+        if (Sec && Sec.isSupabaseConfigured && Sec.isSupabaseConfigured() && Sec.startGoogleOAuth) {
+          Sec.startGoogleOAuth().catch(function (err) {
+            showErr('ca-error', (err && err.message) || 'Could not start Google sign-in.');
+          });
+        } else {
+          showErr('ca-error', 'Google sign-in is not configured.');
+        }
+      });
+    }
+    if ($('ca-quick-sync')) $('ca-quick-sync').addEventListener('click', handleCloudSyncNow);
+    if ($('ca-quick-pull')) $('ca-quick-pull').addEventListener('click', handleCloudPullNow);
+    if ($('ca-quick-backup')) {
+      $('ca-quick-backup').addEventListener('click', function () {
+        closeModal($('cloud-auth-modal'));
+        openVaultModal();
+      });
+    }
+    if ($('ca-quick-signout')) $('ca-quick-signout').addEventListener('click', function () { performSignOut(true); });
     if ($('cloud-auth-form')) $('cloud-auth-form').addEventListener('submit', function (e) { e.preventDefault(); handleCloudAuth(false); });
     if ($('ca-signup-btn')) $('ca-signup-btn').addEventListener('click', function () { handleCloudAuth(true); });
     if ($('cloud-sync-now-btn')) $('cloud-sync-now-btn').addEventListener('click', handleCloudSyncNow);
@@ -1962,6 +2126,7 @@
     window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
     document.addEventListener('ef:unlocked', render);
+    document.addEventListener('ef:lock-changed', refreshCloudUI);
     render();
   }
 

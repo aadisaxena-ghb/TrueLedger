@@ -657,6 +657,7 @@
     if (autoSelect && Sec && Sec.getAutoLockMinutes) {
       autoSelect.value = String(Sec.getAutoLockMinutes());
     }
+    emit('ef:lock-changed');
   }
 
   var autoSelect = $('lock-autolock-select');
@@ -753,6 +754,7 @@
   window.TL.Gate = window.EF.Gate = {
     lock: lock,
     hasPin: function () { return hasAnyLock(); },
+    openPinSetup: function () { openPinModal('set'); },
     refreshLockUI: refreshLockUI,
     refreshForUser: function () {
       refreshLockUI();

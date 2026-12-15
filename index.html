@@ -228,10 +228,57 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
     </div>
 
     <div class="side-menu-group">
-      <span class="mono side-menu-group-label">ACCOUNT &amp; SYSTEM</span>
+      <span class="mono side-menu-group-label">ACCOUNT</span>
+
+      <div class="sm-account-card" id="sm-account-card">
+        <div class="sm-avatar" id="sm-account-avatar" aria-hidden="true">G</div>
+        <div class="sm-account-info">
+          <strong class="sm-account-name" id="sm-account-name">Guest Account</strong>
+          <span class="mono sm-account-sub" id="sm-account-sub">Sign in once for isolated cloud sync</span>
+        </div>
+      </div>
+
+      <div class="sm-badges" id="sm-account-badges">
+        <span class="mono sm-pill" id="sm-vault-pill">🔓 PIN not set</span>
+        <span class="mono sm-pill" id="sm-sync-pill" hidden>☁️ Not synced</span>
+      </div>
+
+      <div class="sm-rename-box" id="sm-rename-box" hidden>
+        <input type="text" id="sm-rename-input" maxlength="32" placeholder="Your display name" aria-label="Display name">
+        <div class="sm-rename-actions">
+          <button type="button" class="solid-btn small" id="sm-rename-save">Save</button>
+          <button type="button" class="ghost-btn small" id="sm-rename-cancel">Cancel</button>
+        </div>
+      </div>
+
       <button class="text-btn icon-btn account-bar-btn side-menu-item" id="account-pill-btn" type="button" aria-label="Account & Profiles">
         <span class="btn-icon">👤</span><span class="btn-text" id="account-pill-label">Sign in</span>
       </button>
+      <button class="text-btn icon-btn side-menu-item" id="sm-edit-name-btn" type="button" hidden>
+        <span class="btn-icon">✏️</span><span class="btn-text">Edit Display Name</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item" id="sm-pin-btn" type="button">
+        <span class="btn-icon">🔐</span><span class="btn-text" id="sm-pin-label">Set Vault PIN</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item" id="sm-lock-now-btn" type="button" hidden>
+        <span class="btn-icon">🔒</span><span class="btn-text">Lock App Now</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item" id="sm-cloud-sync-btn" type="button" hidden>
+        <span class="btn-icon">☁️</span><span class="btn-text">Sync Vault to Cloud</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item" id="sm-cloud-pull-btn" type="button" hidden>
+        <span class="btn-icon">⬇️</span><span class="btn-text">Restore Vault from Cloud</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item" id="sm-vault-backup-btn" type="button">
+        <span class="btn-icon">🗝️</span><span class="btn-text">Encrypted Backup (.tlvault)</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item danger" id="sm-signout-btn" type="button" hidden>
+        <span class="btn-icon">🚪</span><span class="btn-text">Sign Out</span>
+      </button>
+    </div>
+
+    <div class="side-menu-group">
+      <span class="mono side-menu-group-label">SYSTEM</span>
       <button class="text-btn icon-btn side-menu-item" id="settings-btn" type="button" aria-label="Settings">
         <span class="btn-icon">⚙️</span><span class="btn-text">Settings</span>
       </button>
@@ -1035,14 +1082,43 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
 <dialog class="modal small" id="cloud-auth-modal" aria-labelledby="cloud-auth-title">
   <form id="cloud-auth-form" method="dialog" novalidate>
     <header class="modal-head">
-      <h3 id="cloud-auth-title">Account Sign-in (Once)</h3>
+      <h3 id="cloud-auth-title">Account &amp; Vault Hub</h3>
       <button type="button" class="x" data-close aria-label="Close">&times;</button>
     </header>
-    <p class="mono repeat-hint">Each account has its own separate ledger starting at 0, PIN lock, and encrypted vault. Sign in once — then unlock with your PIN on future visits.</p>
+    <p class="mono repeat-hint">Each account has its own isolated ledger starting at 0, PIN lock, and AES-256-GCM cloud vault. Sign in once — then unlock with your PIN on future visits.</p>
+
+    <div class="ca-active-card" id="ca-active-card" hidden>
+      <div class="ca-active-head">
+        <div class="sm-avatar" id="ca-active-avatar">A</div>
+        <div class="ca-active-meta">
+          <strong id="ca-active-name">Account</strong>
+          <span class="mono" id="ca-active-email">you@domain.com</span>
+          <span class="mono ca-active-stats" id="ca-active-stats">0 entries · PIN protected</span>
+        </div>
+      </div>
+      <div class="ca-active-btns">
+        <button type="button" class="ghost-btn small" id="ca-quick-sync">☁️ Sync Now</button>
+        <button type="button" class="ghost-btn small" id="ca-quick-pull">⬇️ Restore</button>
+        <button type="button" class="ghost-btn small" id="ca-quick-backup">🗝️ .tlvault</button>
+        <button type="button" class="ghost-btn small danger-btn" id="ca-quick-signout">Sign Out</button>
+      </div>
+    </div>
+
     <div id="ca-saved-wrap" class="ca-saved-wrap" hidden>
       <span class="mono ca-saved-title">Saved accounts on this device</span>
       <div id="ca-saved-list" class="ca-saved-list"></div>
     </div>
+
+    <button type="button" class="ca-google-btn" id="ca-google-btn">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+      </svg>
+      <span>Continue with Google</span>
+    </button>
+
     <label class="field" id="ca-name-wrap">
       <span class="mono">Your Name (for new account)</span>
       <input type="text" id="ca-name" maxlength="32" placeholder="e.g. Aadi" autocomplete="name">
@@ -1055,20 +1131,6 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
       <span class="mono">Password</span>
       <input type="password" id="ca-pass" placeholder="Password (min 6 characters)" autocomplete="current-password" required>
     </label>
-    <details class="ca-sb-details" id="ca-sb-details">
-      <summary class="mono">Optional: Supabase Cloud Sync Config</summary>
-      <div class="ca-sb-fields">
-        <label class="field">
-          <span class="mono">Supabase Project URL</span>
-          <input type="url" id="ca-sb-url" placeholder="https://xxxx.supabase.co" autocomplete="off">
-        </label>
-        <label class="field">
-          <span class="mono">Supabase Anon Key</span>
-          <input type="password" id="ca-sb-key" placeholder="eyJhbGci..." autocomplete="off">
-        </label>
-        <button type="button" class="ghost-btn small" id="ca-sb-save-btn">Save Supabase Config</button>
-      </div>
-    </details>
     <p class="form-error mono" id="ca-error" role="alert" hidden></p>
     <footer class="modal-foot">
       <button type="button" class="ghost-btn" data-close>Cancel</button>
