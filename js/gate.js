@@ -21,7 +21,6 @@
   var eyebrowT = $('g-eyebrow-t');
   var authWrap = $('g-auth-wrap'), tabLogin = $('g-tab-login'), tabSignup = $('g-tab-signup');
   var googleBtn = $('g-google'), emailIn = $('g-email'), passIn = $('g-pass');
-  var sbBox = $('g-sb-box'), sbUrl = $('g-sb-url'), sbKey = $('g-sb-key'), sbSave = $('g-sb-save');
   var nameWrap = $('g-name-wrap'), nameIn = $('gt-name'), pinWrap = $('g-pin-wrap'), pinEl = $('g-pin'), pinIn = $('g-pin-input');
   var pinLab = $('g-pin-lab'), msg = $('g-msg'), submit = $('g-submit'), submitT = $('g-submit-t');
   var demoBtn = $('g-demo'), forgot = $('g-forgot'), switchBtn = $('g-switch'), fine = $('g-fine'), eye = $('g-eye');
@@ -163,15 +162,6 @@
       forgot.hidden = true;
       if (switchBtn) switchBtn.hidden = true;
       if (word) word.textContent = 'ACCESS';
-      if (sbBox && Sec && Sec.isSupabaseConfigured) {
-        var hasSb = Sec.isSupabaseConfigured();
-        sbBox.hidden = hasSb;
-        if (!hasSb && sbUrl && sbKey) {
-          var cfg = Sec.getSupabaseConfig();
-          sbUrl.value = cfg ? cfg.url : '';
-          sbKey.value = cfg ? cfg.anonKey : '';
-        }
-      }
       sub.textContent = 'Sign in or register once with Google or Email. Each user gets an isolated ₹0 ledger.';
       fine.textContent = 'One-time sign-in: once registered, you can set a PIN so future opens only ask for your PIN.';
       holder.textContent = 'YOUR ACCOUNT';
@@ -419,23 +409,6 @@
   if (tabLogin) tabLogin.addEventListener('click', function () { authTab = 'login'; updateAuthTabUI(); say('', false); });
   if (tabSignup) tabSignup.addEventListener('click', function () { authTab = 'signup'; updateAuthTabUI(); say('', false); });
 
-  if (sbSave) {
-    sbSave.addEventListener('click', function () {
-      var Sec = window.EF && window.EF.Security;
-      if (!Sec || !Sec.setSupabaseConfig) return;
-      var url = sbUrl ? sbUrl.value.trim() : '';
-      var key = sbKey ? sbKey.value.trim() : '';
-      if (!url || !key) { fail('Enter both Supabase Project URL and Anon Key.'); return; }
-      try {
-        Sec.setSupabaseConfig(url, key);
-        if (sbBox) sbBox.hidden = true;
-        say('Supabase connected! Sign in with Email or Google.', true);
-      } catch (err) {
-        fail((err && err.message) || 'Invalid Supabase configuration.');
-      }
-    });
-  }
-
   if (googleBtn) {
     googleBtn.addEventListener('click', function () {
       var Sec = window.EF && window.EF.Security;
@@ -449,8 +422,7 @@
           window.location.href = Sec.getGoogleOAuthUrl();
         }
       } else {
-        if (sbBox) { sbBox.hidden = false; sbBox.open = true; }
-        fail('Add your Supabase Project URL & Anon Key below to enable Google sign-in.');
+        fail('Google sign-in is not yet connected by the site owner — use Email below for now.');
       }
     });
   }

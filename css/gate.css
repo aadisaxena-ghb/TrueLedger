@@ -116,8 +116,8 @@ html.gate-lock #gate,#gate.show{display:block}
 @keyframes gTumble{from{transform:rotate(-14deg) translateY(0)}to{transform:rotate(28deg) translateY(16px)}}
 
 /* ---------- panel ---------- */
-.g-panel{position:absolute;right:clamp(24px,7vw,120px);top:50%;width:min(500px,42vw);transform:translateY(-50%);
-  padding:clamp(24px,2.8vw,44px);background:rgba(17,18,21,.74);border:1px solid var(--g-line);
+.g-panel{position:absolute;right:clamp(24px,7vw,120px);top:50%;width:min(480px,42vw);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;transform:translateY(-50%);
+  padding:clamp(20px,2.2vw,34px);background:rgba(17,18,21,.74);border:1px solid var(--g-line);
   -webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);
   box-shadow:0 40px 100px rgba(0,0,0,.55);clip-path:inset(0 0 0 100%);opacity:0}
 .g-panel::before,.g-panel::after{content:'';position:absolute;width:14px;height:14px;border:2px solid var(--g-bone);pointer-events:none}
@@ -131,17 +131,17 @@ html.gate-lock #gate,#gate.show{display:block}
 .g-eyebrow{display:flex;align-items:center;gap:10px;font:400 11px/1 var(--mono);letter-spacing:.12em;color:var(--g-steel);margin:0 0 16px}
 .g-led{display:block;width:8px;height:8px;background:var(--g-red);animation:gLed 1.6s steps(2) infinite}
 @keyframes gLed{50%{opacity:.25}}
-.g-title{font:900 clamp(54px,6vw,100px)/.84 var(--display);text-transform:uppercase;margin:0 0 14px;letter-spacing:-.005em}
+.g-title{font:900 clamp(42px,4.8vw,78px)/.86 var(--display);text-transform:uppercase;margin:0 0 10px;letter-spacing:-.005em}
 .g-title .kin-word{padding-right:.04em}
 .g-title .kin-ch{transform:translateY(112%);opacity:0;transition:transform .8s var(--ease) calc(var(--i) * 38ms + 450ms),opacity .01s calc(var(--i) * 38ms + 450ms)}
 #gate.in .g-title .kin-ch{transform:none;opacity:1}
 .g-title:hover .kin-ch{animation:zap .26s steps(2) 1;animation-delay:calc(var(--i) * 14ms)}
-.g-sub{font:400 13px/1.6 var(--mono);color:var(--g-steel);margin:0 0 26px;max-width:42ch}
-#g-form{display:flex;flex-direction:column;gap:18px}
+.g-sub{font:400 13px/1.55 var(--mono);color:var(--g-steel);margin:0 0 18px;max-width:42ch}
+#g-form{display:flex;flex-direction:column;gap:14px}
 .g-field{display:flex;flex-direction:column;gap:8px;position:relative}
 .g-field[hidden]{display:none}
 .g-lab{font:400 11px/1 var(--mono);letter-spacing:.14em;color:var(--g-steel)}
-.g-field input[type=text],.g-field input[type=email],.g-field input[type=password],.g-field input[type=url]{width:100%;padding:14px 16px;background:rgba(0,0,0,.38);border:1px solid var(--g-line);color:var(--g-bone);font:500 15px/1.2 var(--mono);transition:border-color .15s,box-shadow .15s;border-radius:0}
+.g-field input[type=text],.g-field input[type=email],.g-field input[type=password],.g-field input[type=url]{width:100%;padding:13px 14px;background:rgba(0,0,0,.38);border:1px solid var(--g-line);color:var(--g-bone);font:500 15px/1.2 var(--mono);transition:border-color .15s,box-shadow .15s;border-radius:0}
 .g-field input[type=text]::placeholder,.g-field input[type=email]::placeholder,.g-field input[type=password]::placeholder,.g-field input[type=url]::placeholder{color:#5f636b}
 .g-field input[type=text]:focus,.g-field input[type=email]:focus,.g-field input[type=password]:focus,.g-field input[type=url]:focus{outline:0;border-color:var(--g-bone);box-shadow:0 0 0 4px rgba(232,229,223,.07)}
 #g-auth-wrap{display:flex;flex-direction:column;gap:14px}
@@ -177,7 +177,7 @@ html.gate-lock #gate,#gate.show{display:block}
 .g-msg{min-height:18px;margin:-4px 0;font:400 12px/1.5 var(--mono);color:var(--g-red)}
 .g-msg.ok{color:var(--g-pink)}
 
-.g-btn{display:flex;justify-content:center;align-items:center;gap:12px;width:100%;padding:17px 18px;font:500 13px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;
+.g-btn{display:flex;justify-content:center;align-items:center;gap:12px;width:100%;padding:14px 16px;font:500 13px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;
   border:1px solid var(--g-bone);transition:background .2s,color .2s,border-color .2s,transform .15s;border-radius:0}
 .g-btn b{font-weight:500;display:inline-block;transition:transform .25s var(--ease)}
 .g-primary{background:var(--g-bone);color:#0d0e10}
