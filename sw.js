@@ -1,6 +1,6 @@
 /* TrueLedger service worker: works offline after the first visit.
    Bump CACHE when you ship changes so everyone gets the new files. */
-var CACHE = 'trueledger-v14';
+var CACHE = 'trueledger-v15';
 var SHELL = [
   "./",
   "index.html",

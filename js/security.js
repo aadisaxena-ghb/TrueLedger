@@ -283,6 +283,7 @@
     var salt = vault && vault.salt ? new Uint8Array(vault.salt) : randomBytes(16);
     var encryptedVault = await encryptPayload(stateObj, activeKey, salt);
     localStorage.setItem(scopedKey(BASE_VAULT_KEY, targetUid), JSON.stringify(encryptedVault));
+    try { localStorage.removeItem('trueledger.v2.' + targetUid); } catch (e) {}
     return true;
   }
 
@@ -732,19 +733,27 @@
     }
 
     if (!userId) userId = 'u_' + toHex(randomBytes(8));
-    var salt = toHex(randomBytes(12));
-    var alg = hasCrypto() ? 'sha256' : 'fnv';
-    var hash = await hashSecret(password, salt, alg);
-
-    map[email] = {
-      id: userId,
-      email: email,
-      name: name,
-      salt: salt,
-      hash: hash,
-      alg: alg,
-      createdAt: new Date().toISOString()
-    };
+    if (cfg) {
+      map[email] = {
+        id: userId,
+        email: email,
+        name: name,
+        createdAt: new Date().toISOString()
+      };
+    } else {
+      var salt = toHex(randomBytes(12));
+      var alg = hasCrypto() ? 'sha256' : 'fnv';
+      var hash = await hashSecret(password, salt, alg);
+      map[email] = {
+        id: userId,
+        email: email,
+        name: name,
+        salt: salt,
+        hash: hash,
+        alg: alg,
+        createdAt: new Date().toISOString()
+      };
+    }
     saveUserMap(map);
 
     activeKey = null;
@@ -792,16 +801,10 @@
       var prof = await fetchSupabaseProfile(userId, accessToken);
       name = (prof && prof.full_name) || (data.user.user_metadata && (data.user.user_metadata.full_name || data.user.user_metadata.name)) || (rec && rec.name) || '';
 
-      var sAlt = toHex(randomBytes(12));
-      var aLg = hasCrypto() ? 'sha256' : 'fnv';
-      var hAsh = await hashSecret(password, sAlt, aLg);
       map[email] = {
         id: userId,
         email: email,
         name: name,
-        salt: sAlt,
-        hash: hAsh,
-        alg: aLg,
         createdAt: (rec && rec.createdAt) || new Date().toISOString()
       };
       saveUserMap(map);
@@ -955,5 +958,8 @@
         }
       }
     });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', recordBackground);
+    }
   }
 })();

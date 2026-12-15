@@ -162,7 +162,19 @@
     };
   }
 
+  function stripUnsafeKeys(val) {
+    if (!val || typeof val !== 'object') return val;
+    if (Array.isArray(val)) return val.map(stripUnsafeKeys);
+    var out = {};
+    Object.keys(val).forEach(function (k) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+      out[k] = stripUnsafeKeys(val[k]);
+    });
+    return out;
+  }
+
   function normalizeState(s, opts) {
+    s = stripUnsafeKeys(s) || {};
     s.goals = s.goals || [];
     s.recurring = s.recurring || [];
     s.reviewQueue = s.reviewQueue || [];
@@ -222,12 +234,20 @@
   function subscribe(fn) { listeners.push(fn); }
 
   function restoreDecryptedState(decrypted) {
-    if (!decrypted || !decrypted.accounts || !decrypted.transactions) return;
+    decrypted = stripUnsafeKeys(decrypted);
+    if (!decrypted || !Array.isArray(decrypted.accounts) || !Array.isArray(decrypted.transactions)) return;
     normalizeState(decrypted);
     Object.keys(state).forEach(function (k) { delete state[k]; });
     Object.assign(state, decrypted);
     state.isDemo = false;
     emit();
+  }
+
+  function wipeMemoryState() {
+    var cleared = freshState();
+    Object.keys(state).forEach(function (k) { delete state[k]; });
+    Object.assign(state, cleared);
+    listeners.forEach(function (fn) { fn(); });
   }
 
   function switchUser(targetUid, opts) {
@@ -695,8 +715,9 @@
     );
     var decryptedBuffer = await cryptoObj.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ciphertext);
     var decryptedJson = dec.decode(decryptedBuffer);
-    var parsed = JSON.parse(decryptedJson);
-    if (parsed && parsed.state && parsed.state.accounts && parsed.state.transactions) {
+    var parsed = stripUnsafeKeys(JSON.parse(decryptedJson));
+    if (parsed && parsed.state && Array.isArray(parsed.state.accounts) && Array.isArray(parsed.state.transactions)) {
+      normalizeState(parsed.state);
       Object.keys(state).forEach(function (k) { delete state[k]; });
       Object.assign(state, parsed.state);
       state.isDemo = false;
@@ -709,7 +730,8 @@
   /* ---------- CSV ---------- */
   function csvCell(v) {
     v = String(v == null ? '' : v);
-    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+    return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }
   function toCSV() {
     var rows = [['Date', 'Type', 'Description', 'Category', 'Account', 'To account', 'Amount', 'Note', 'UPI Ref', 'App']];
@@ -877,6 +899,6 @@
     dismissReviewItem: dismissReviewItem, clearReviewQueue: clearReviewQueue, learnCategory: learnCategory,
     setCategoryBudget: setCategoryBudget, getCategoryBudgets: getCategoryBudgets,
     detectSubscriptions: detectSubscriptions, exportEncrypted: exportEncrypted, importEncrypted: importEncrypted,
-    restoreDecryptedState: restoreDecryptedState, switchUser: switchUser
+    restoreDecryptedState: restoreDecryptedState, wipeMemoryState: wipeMemoryState, switchUser: switchUser
   };
 })();

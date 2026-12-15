@@ -10,7 +10,7 @@
   <meta name="description" content="Track every account, every spend, and see exactly where your money went this month.">
   <meta name="theme-color" content="#0d0e10">
   <script>(function(){try{var d=document.documentElement,q=location.search,L=localStorage,S=sessionStorage;
-var no=/[?&]nointro(?:[=&]|$)/.test(q),force=/[?&]intro(?:[=&]|$)/.test(q),ng=no||/[?&]nogate(?:[=&]|$)/.test(q);
+var no=/[?&]nointro(?:[=&]|$)/.test(q),force=/[?&]intro(?:[=&]|$)/.test(q);
 var rm=matchMedia("(prefers-reduced-motion: reduce)").matches;
 if(!no&&!rm&&(force||S.getItem("ef-intro")!=="1"))d.classList.add("intro-lock");
 function hasRealLock(uid){
@@ -29,7 +29,7 @@ var activeUid=L.getItem("trueledger.active_user")||"";
 var hasSession=!!(activeUid&&L.getItem("trueledger.auth_session"));
 var hasOAuth=/[#&](?:access_token|error_description)=/.test(location.hash)||/[?&](?:code|error_description)=/.test(q);
 var locked=!hasSession||hasOAuth||hasRealLock(activeUid);
-if(!ng&&locked&&S.getItem("ef-unlocked")!=="1"){d.classList.add("gate-lock");}else{d.classList.remove("gate-lock");}
+if(locked&&S.getItem("ef-unlocked")!=="1"){d.classList.add("gate-lock");}else{d.classList.remove("gate-lock");}
 setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</script>
   <script>try{var t=localStorage.getItem("trueledger.theme")||localStorage.getItem("expenseflow.theme");document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark")}catch(e){document.documentElement.setAttribute("data-theme","dark")}</script>
   <link rel="manifest" href="manifest.webmanifest">

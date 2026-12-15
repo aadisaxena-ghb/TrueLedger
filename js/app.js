@@ -481,7 +481,14 @@
       var row = make('div', 'cat-budget-row');
       row.appendChild(make('span', 'cat-budget-name', cat));
       var amtSpan = make('span', 'cat-budget-amounts mono');
-      amtSpan.innerHTML = '<span class="spent-val">' + whole(spent) + '</span> / ' + whole(limit) + (over ? ' <b style="color:var(--red)">(+' + whole(spent - limit) + ')</b>' : '');
+      amtSpan.appendChild(make('span', 'spent-val', whole(spent)));
+      amtSpan.appendChild(document.createTextNode(' / ' + whole(limit)));
+      if (over) {
+        amtSpan.appendChild(document.createTextNode(' '));
+        var overB = make('b', null, '(+' + whole(spent - limit) + ')');
+        overB.style.color = 'var(--red)';
+        amtSpan.appendChild(overB);
+      }
       row.appendChild(amtSpan);
       card.appendChild(row);
 
@@ -875,7 +882,7 @@
     if (!el) return;
     var ch = (String(label || 'G').trim().charAt(0) || 'G').toUpperCase();
     el.textContent = ch;
-    if (url && /^https?:\/\//i.test(url)) {
+    if (url && /^https:\/\//i.test(url)) {
       var img = document.createElement('img');
       img.src = url;
       img.alt = label || 'Avatar';
@@ -1729,6 +1736,7 @@
     } else {
       backdrop.classList.remove('open');
       menu.classList.remove('open');
+      if ($('sm-rename-box')) $('sm-rename-box').hidden = true;
       setTimeout(function () {
         if (!menu.classList.contains('open')) backdrop.hidden = true;
       }, 340);

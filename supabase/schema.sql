@@ -58,12 +58,14 @@ set search_path = ''
 as $$
 declare
   jwt_email text;
+  app_role text;
 begin
   jwt_email := pg_catalog.lower(coalesce(auth.jwt() ->> 'email', ''));
+  app_role := pg_catalog.lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', ''));
 
   if tg_op = 'INSERT' then
     new.email := coalesce(nullif(jwt_email, ''), pg_catalog.lower(new.email));
-    if jwt_email = 'saxenaaadi.11@gmail.com' then
+    if app_role = 'admin' then
       new.role := 'admin';
     else
       new.role := 'user';
@@ -77,7 +79,7 @@ begin
   new.id := old.id;
   new.email := old.email;
   new.created_at := old.created_at;
-  if new.role is distinct from old.role and pg_catalog.lower(coalesce(old.email, '')) <> 'saxenaaadi.11@gmail.com' then
+  if new.role is distinct from old.role and app_role <> 'admin' then
     new.role := old.role;
   end if;
   new.updated_at := pg_catalog.timezone('utc'::text, now());
@@ -255,10 +257,10 @@ begin
     pg_catalog.lower(new.email),
     coalesce(nullif(new.raw_user_meta_data ->> 'full_name', ''), nullif(new.raw_user_meta_data ->> 'name', '')),
     coalesce(new.raw_user_meta_data ->> 'avatar_url', new.raw_user_meta_data ->> 'picture', ''),
-    case when pg_catalog.lower(new.email) = 'saxenaaadi.11@gmail.com' then 'admin' else 'user' end
+    case when pg_catalog.lower(coalesce(new.raw_app_meta_data ->> 'role', '')) = 'admin' then 'admin' else 'user' end
   )
   on conflict (id) do update set
-    role = case when pg_catalog.lower(excluded.email) = 'saxenaaadi.11@gmail.com' then 'admin' else public.user_profiles.role end;
+    role = case when pg_catalog.lower(coalesce(excluded.raw_app_meta_data ->> 'role', '')) = 'admin' then 'admin' else public.user_profiles.role end;
   return new;
 end;
 $$;

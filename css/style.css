@@ -77,7 +77,16 @@ button{cursor:pointer}
 .skip{position:absolute;left:-999px;top:8px;background:var(--bone);color:var(--bg);padding:8px 12px;z-index:100}
 .skip:focus{left:8px}
 
-.privacy .money{filter:blur(.3em);user-select:none}
+.privacy .money,
+.privacy .cat-budget-amounts,
+.privacy #end-title,
+.privacy #end-sub,
+.privacy #notes,
+.privacy #trend,
+.privacy .sm-account-sub,
+.privacy #mob-user-label,
+.privacy #ca-active-email,
+.privacy #ca-active-stats{filter:blur(.32em);user-select:none}
 .money{transition:filter .2s}
 
 /* ---------- buttons ---------- */
@@ -388,7 +397,13 @@ html.intro-lock #intro{display:block}
 .i-skip:hover{background:#e8e5df;color:#0d0e10}
 /* hold the page back until the intro lets go */
 .bar{transition:background .25s,border-color .25s,transform .9s var(--ease) .25s,opacity .6s .25s}
-html.intro-lock .bar,html.gate-lock .bar{transform:translateY(-110%);opacity:0}
+html.intro-lock .bar,html.gate-lock .bar{transform:translateY(-110%);opacity:0;visibility:hidden;pointer-events:none}
+html.gate-lock #top .mobile-dashboard-hero,
+html.gate-lock main,
+html.gate-lock .foot,
+html.gate-lock .mobile-bottom-nav,
+html.gate-lock .pwa-install-banner,
+html.gate-lock .fab{visibility:hidden!important;pointer-events:none!important;user-select:none!important}
 html.intro-lock .scene .kin-ch,html.gate-lock .scene .kin-ch{animation:none!important;opacity:0}
 html.intro-lock .cue,html.intro-lock .rail,html.gate-lock .cue,html.gate-lock .rail{opacity:0!important}
 

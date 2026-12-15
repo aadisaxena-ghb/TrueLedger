@@ -2,8 +2,7 @@
    Post-intro Auth, Name Onboarding & AES-256-GCM PIN Gate:
    1. 'auth'   : Sign in / Register with Supabase (Email or Google OAuth)
    2. 'name'   : Ask the user's name after login/registration (+ optional 4-6 digit PIN)
-   3. 'unlock' : Returning signed-in users unlock their encrypted vault with PIN only
-   ?nogate skips it. */
+   3. 'unlock' : Returning signed-in users unlock their encrypted vault with PIN only. */
 (function () {
   'use strict';
 
@@ -305,7 +304,10 @@
 
   /* ---------- show / hide ---------- */
   function setInert(on) {
-    ['bar', 'top', 'fab'].forEach(function (id) { var e = $(id); if (e) { if (on) e.setAttribute('inert', ''); else e.removeAttribute('inert'); } });
+    ['bar', 'top', 'fab', 'side-menu', 'side-menu-backdrop', 'mobile-nav', 'pwa-banner'].forEach(function (id) {
+      var e = $(id);
+      if (e) { if (on) e.setAttribute('inert', ''); else e.removeAttribute('inert'); }
+    });
     document.querySelectorAll('main, .foot').forEach(function (e) { if (on) e.setAttribute('inert', ''); else e.removeAttribute('inert'); });
   }
 
@@ -475,11 +477,18 @@
     if (Sec && Sec.updateProfileNameInSupabase) Sec.updateProfileNameInSupabase(nm).catch(function () {});
 
     if (withPin && pin.length >= 4) {
-      var salt = randomSalt(), a = bestAlg();
-      hashPin(pin, salt, a).then(function (h) {
-        saveLock({ salt: salt, hash: h, len: pin.length, alg: a });
-        if (Sec && EF.Store && EF.Store.state) return Sec.setupVault(pin, EF.Store.state, uid);
-      }).then(function () {
+      var setupOp = (Sec && Sec.hasCrypto && Sec.hasCrypto() && EF.Store && EF.Store.state)
+        ? Sec.setupVault(pin, EF.Store.state, uid).then(function () {
+            try { localStorage.removeItem(lockKey()); } catch (e) {}
+          })
+        : (function () {
+            var salt = randomSalt(), a = bestAlg();
+            return hashPin(pin, salt, a).then(function (h) {
+              saveLock({ salt: salt, hash: h, len: pin.length, alg: a });
+              if (Sec && EF.Store && EF.Store.state) return Sec.setupVault(pin, EF.Store.state, uid);
+            });
+          })();
+      setupOp.then(function () {
         if (Sec && Sec.isSupabaseConfigured && Sec.isSupabaseConfigured()) {
           Sec.syncVaultToSupabase().catch(function () {});
         }
@@ -570,7 +579,11 @@
       if (alg === 'sha256' && !hasSubtle()) { busy = false; submit.disabled = false; fail('Open the HTTPS page to verify passcode.'); return; }
       hashPin(pin, lockRec.salt, alg).then(function (h) {
         if (h === lockRec.hash) {
-          if (Sec && EF.Store && EF.Store.state) Sec.setupVault(pin, EF.Store.state).catch(function () {});
+          if (Sec && EF.Store && EF.Store.state) {
+            Sec.setupVault(pin, EF.Store.state).then(function () {
+              try { localStorage.removeItem(lockKey()); } catch (e) {}
+            }).catch(function () {});
+          }
           busy = false; submit.disabled = false;
           success(false);
         } else {
@@ -621,6 +634,16 @@
     var Sec = window.EF && window.EF.Security;
     if (!targetMode && !hasAnyLock()) return;
     if (Sec && Sec.lockVault) Sec.lockVault();
+    if (Sec && Sec.hasVault && Sec.hasVault() && EF.Store && EF.Store.wipeMemoryState) {
+      EF.Store.wipeMemoryState();
+    }
+    try {
+      document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); });
+      var sm = $('side-menu'), smb = $('side-menu-backdrop'), mb = $('menu-btn');
+      if (sm) { sm.classList.remove('open'); sm.setAttribute('aria-hidden', 'true'); }
+      if (smb) { smb.classList.remove('open'); smb.hidden = true; }
+      if (mb) mb.setAttribute('aria-expanded', 'false');
+    } catch (e) {}
     try { sessionStorage.removeItem('ef-unlocked'); } catch (e) {}
     root.classList.add('gate-lock');
     window.scrollTo(0, 0);
@@ -708,13 +731,18 @@
       }
       if (nw.length < 4 || nw.length > 6) return pmError('Choose 4 to 6 digits.');
       if (nw !== rp) return pmError('The two PINs don\u2019t match.');
-      var salt = randomSalt(), a = bestAlg();
-      hashPin(nw, salt, a).then(function (h) {
-        saveLock({ salt: salt, hash: h, len: nw.length, alg: a });
-        if (Sec && EF.Store && EF.Store.state) {
-          return Sec.setupVault(nw, EF.Store.state);
-        }
-      }).then(function () {
+      var pinOp = (Sec && Sec.hasCrypto && Sec.hasCrypto() && EF.Store && EF.Store.state)
+        ? Sec.setupVault(nw, EF.Store.state).then(function () {
+            try { localStorage.removeItem(lockKey()); } catch (e) {}
+          })
+        : (function () {
+            var salt = randomSalt(), a = bestAlg();
+            return hashPin(nw, salt, a).then(function (h) {
+              saveLock({ salt: salt, hash: h, len: nw.length, alg: a });
+              if (Sec && EF.Store && EF.Store.state) return Sec.setupVault(nw, EF.Store.state);
+            });
+          })();
+      pinOp.then(function () {
         try { sessionStorage.setItem('ef-unlocked', '1'); localStorage.setItem('ef-onboarded', '1'); } catch (er) {}
         emit('ef:toast', 'PIN saved. Vault encrypted with AES-256-GCM 🔐');
         pinModal.close();
