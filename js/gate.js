@@ -426,9 +426,13 @@
       var url = sbUrl ? sbUrl.value.trim() : '';
       var key = sbKey ? sbKey.value.trim() : '';
       if (!url || !key) { fail('Enter both Supabase Project URL and Anon Key.'); return; }
-      Sec.setSupabaseConfig(url, key);
-      if (sbBox) sbBox.hidden = true;
-      say('Supabase connected! Sign in with Email or Google.', true);
+      try {
+        Sec.setSupabaseConfig(url, key);
+        if (sbBox) sbBox.hidden = true;
+        say('Supabase connected! Sign in with Email or Google.', true);
+      } catch (err) {
+        fail((err && err.message) || 'Invalid Supabase configuration.');
+      }
     });
   }
 
@@ -437,7 +441,13 @@
       var Sec = window.EF && window.EF.Security;
       if (Sec && Sec.isSupabaseConfigured && Sec.isSupabaseConfigured()) {
         say('Redirecting to Google...', true);
-        window.location.href = Sec.getGoogleOAuthUrl();
+        if (Sec.startGoogleOAuth) {
+          Sec.startGoogleOAuth().catch(function (err) {
+            fail((err && err.message) || 'Could not start Google login.');
+          });
+        } else {
+          window.location.href = Sec.getGoogleOAuthUrl();
+        }
       } else {
         if (sbBox) { sbBox.hidden = false; sbBox.open = true; }
         fail('Add your Supabase Project URL & Anon Key below to enable Google sign-in.');
@@ -800,7 +810,7 @@
   /* ---------- go ---------- */
   (function bootGate() {
     var Sec = window.EF && window.EF.Security;
-    var hasOAuth = /[#&](?:access_token|error_description)=/.test(location.hash) || /[?&]error_description=/.test(location.search);
+    var hasOAuth = /[#&](?:access_token|error_description)=/.test(location.hash) || /[?&](?:code|error_description)=/.test(location.search);
     if (hasOAuth && Sec && Sec.handleOAuthCallback) {
       open('auth');
       say('Completing Google sign-in...', true);

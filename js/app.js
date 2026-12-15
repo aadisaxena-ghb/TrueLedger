@@ -1883,8 +1883,13 @@
       $('ca-sb-save-btn').addEventListener('click', function () {
         var Sec = window.EF && window.EF.Security;
         if (!Sec || !Sec.setSupabaseConfig) return;
-        Sec.setSupabaseConfig($('ca-sb-url').value, $('ca-sb-key').value);
-        toast('Supabase settings saved.');
+        try {
+          Sec.setSupabaseConfig($('ca-sb-url').value, $('ca-sb-key').value);
+          showErr('ca-error');
+          toast('Supabase settings saved securely.');
+        } catch (err) {
+          showErr('ca-error', (err && err.message) || 'Invalid Supabase settings.');
+        }
       });
     }
     if ($('cloud-auth-form')) $('cloud-auth-form').addEventListener('submit', function (e) { e.preventDefault(); handleCloudAuth(false); });

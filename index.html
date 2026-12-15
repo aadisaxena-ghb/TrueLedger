@@ -27,7 +27,7 @@ function hasRealLock(uid){
 }
 var activeUid=L.getItem("trueledger.active_user")||"";
 var hasSession=!!(activeUid&&L.getItem("trueledger.auth_session"));
-var hasOAuth=/[#&](?:access_token|error_description)=/.test(location.hash)||/[?&]error_description=/.test(q);
+var hasOAuth=/[#&](?:access_token|error_description)=/.test(location.hash)||/[?&](?:code|error_description)=/.test(q);
 var locked=!hasSession||hasOAuth||hasRealLock(activeUid);
 if(!ng&&locked&&S.getItem("ef-unlocked")!=="1"){d.classList.add("gate-lock");}else{d.classList.remove("gate-lock");}
 setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</script>

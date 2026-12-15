@@ -455,20 +455,47 @@
     return null;
   }
 
-  function setSupabaseConfig(url, anonKey) {
+  function isSafeSupabaseUrl(url) {
     try {
-      var cleanUrl = String(url || '').trim().replace(/\/+$/, '');
-      var cleanKey = String(anonKey || '').trim();
-      if (!cleanUrl || !cleanKey) {
-        localStorage.removeItem(SUPABASE_CFG_KEY);
-        return null;
-      }
-      var cfg = { url: cleanUrl, anonKey: cleanKey };
-      localStorage.setItem(SUPABASE_CFG_KEY, JSON.stringify(cfg));
-      return cfg;
+      var u = new URL(String(url || '').trim());
+      if (u.protocol === 'https:') return true;
+      return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
     } catch (e) {
+      return false;
+    }
+  }
+
+  function isSecretKey(key) {
+    var k = String(key || '').trim();
+    if (!k) return false;
+    if (/^sb_secret_/i.test(k)) return true;
+    var parts = k.split('.');
+    if (parts.length === 3) {
+      try {
+        var b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        var payload = JSON.parse(atob(b64));
+        if (payload && payload.role === 'service_role') return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function setSupabaseConfig(url, anonKey) {
+    var cleanUrl = String(url || '').trim().replace(/\/+$/, '');
+    var cleanKey = String(anonKey || '').trim();
+    if (!cleanUrl || !cleanKey) {
+      try { localStorage.removeItem(SUPABASE_CFG_KEY); } catch (e) {}
       return null;
     }
+    if (!isSafeSupabaseUrl(cleanUrl)) {
+      throw new Error('Supabase URL must use HTTPS (e.g. https://your-project.supabase.co).');
+    }
+    if (isSecretKey(cleanKey)) {
+      throw new Error('Refused service_role / secret key! Use only the public Supabase anon key in browser code.');
+    }
+    var cfg = { url: cleanUrl, anonKey: cleanKey };
+    try { localStorage.setItem(SUPABASE_CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+    return cfg;
   }
 
   async function supabaseRequest(path, opts) {
@@ -495,8 +522,33 @@
     return json;
   }
 
+  function base64UrlEncode(buf) {
+    var bin = '', bytes = new Uint8Array(buf);
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
   function isSupabaseConfigured() {
-    return !!getSupabaseConfig();
+    var cfg = getSupabaseConfig();
+    return !!(cfg && isSafeSupabaseUrl(cfg.url) && !isSecretKey(cfg.anonKey));
+  }
+
+  async function startGoogleOAuth() {
+    var cfg = getSupabaseConfig();
+    if (!cfg || !isSafeSupabaseUrl(cfg.url) || isSecretKey(cfg.anonKey)) {
+      throw new Error('Valid HTTPS Supabase URL and public anon key are required.');
+    }
+    var redirectTo = window.location.origin + window.location.pathname;
+    var url = cfg.url + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(redirectTo);
+    if (hasCrypto()) {
+      var verifier = base64UrlEncode(randomBytes(32));
+      var digest = await getCrypto().subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+      var challenge = base64UrlEncode(digest);
+      try { sessionStorage.setItem('trueledger.pkce_verifier', verifier); } catch (e) {}
+      url += '&code_challenge=' + encodeURIComponent(challenge) + '&code_challenge_method=s256';
+    }
+    window.location.href = url;
+    return url;
   }
 
   function getGoogleOAuthUrl() {
@@ -504,6 +556,28 @@
     if (!cfg) return null;
     var redirectTo = window.location.origin + window.location.pathname;
     return cfg.url + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(redirectTo);
+  }
+
+  async function ensureValidSupabaseToken() {
+    var cfg = getSupabaseConfig();
+    var auth = getAuthSession();
+    if (!cfg || !auth || !auth.accessToken) return null;
+    if (auth.expiresAt && Date.now() < auth.expiresAt - 60000) return auth.accessToken;
+    if (!auth.refreshToken) return auth.accessToken;
+    try {
+      var data = await supabaseRequest('/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        body: { refresh_token: auth.refreshToken }
+      });
+      if (data && data.access_token) {
+        auth.accessToken = data.access_token;
+        auth.refreshToken = data.refresh_token || auth.refreshToken;
+        auth.expiresAt = Date.now() + ((data.expires_in || 3600) * 1000);
+        setAuthSession(auth);
+        return auth.accessToken;
+      }
+    } catch (e) {}
+    return auth.accessToken;
   }
 
   async function fetchSupabaseProfile(userId, accessToken) {
@@ -523,9 +597,10 @@
     var auth = getAuthSession();
     if (!cfg || !auth || !auth.accessToken || !auth.id) return false;
     try {
+      var token = await ensureValidSupabaseToken();
       await supabaseRequest('/rest/v1/user_profiles?on_conflict=id', {
         method: 'POST',
-        token: auth.accessToken,
+        token: token,
         headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
         body: {
           id: auth.id,
@@ -553,19 +628,44 @@
       return { error: decodeURIComponent(errDesc.replace(/\+/g, ' ')) };
     }
 
+    var cfg = getSupabaseConfig();
+    var pkceCode = sp.get('code');
     var accessToken = hp.get('access_token');
     var refreshToken = hp.get('refresh_token');
-    if (!accessToken) return null;
+    var expiresIn = parseInt(hp.get('expires_in') || '3600', 10);
 
-    try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+    if (!pkceCode && !accessToken) return null;
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) {}
 
-    var cfg = getSupabaseConfig();
     if (!cfg) return { error: 'Supabase configuration is missing.' };
 
-    var user = await supabaseRequest('/auth/v1/user', {
-      method: 'GET',
-      token: accessToken
-    });
+    var user = null;
+    if (pkceCode) {
+      var verifier = '';
+      try {
+        verifier = sessionStorage.getItem('trueledger.pkce_verifier') || '';
+        sessionStorage.removeItem('trueledger.pkce_verifier');
+      } catch (e) {}
+      if (!verifier) return { error: 'Missing PKCE verifier for OAuth exchange. Please sign in again.' };
+      var tokenData = await supabaseRequest('/auth/v1/token?grant_type=pkce', {
+        method: 'POST',
+        body: { auth_code: pkceCode, code_verifier: verifier }
+      });
+      if (!tokenData || !tokenData.access_token) {
+        return { error: 'Failed to exchange Google OAuth code.' };
+      }
+      accessToken = tokenData.access_token;
+      refreshToken = tokenData.refresh_token || null;
+      expiresIn = tokenData.expires_in || 3600;
+      user = tokenData.user || null;
+    }
+
+    if (!user) {
+      user = await supabaseRequest('/auth/v1/user', {
+        method: 'GET',
+        token: accessToken
+      });
+    }
     if (!user || !user.id) return { error: 'Could not load Google user profile from Supabase.' };
 
     var email = normalizeEmail(user.email);
@@ -579,6 +679,7 @@
       name: savedName || '',
       avatarUrl: (user.user_metadata && (user.user_metadata.avatar_url || user.user_metadata.picture)) || '',
       signedInAt: new Date().toISOString(),
+      expiresAt: Date.now() + (expiresIn * 1000),
       provider: 'google',
       accessToken: accessToken,
       refreshToken: refreshToken
@@ -586,7 +687,6 @@
     setAuthSession(session);
     resetFailedAttempts(user.id);
 
-    // Pull encrypted vault from Supabase if user has one from another device
     try { await pullVaultFromSupabase(); } catch (e) {}
 
     var hasLock = !!(localStorage.getItem(scopedKey(BASE_VAULT_KEY, user.id)) || localStorage.getItem(scopedKey(BASE_LOCK_KEY, user.id)));
@@ -741,6 +841,18 @@
   }
 
   function signOutAccount() {
+    var cfg = getSupabaseConfig();
+    var auth = getAuthSession();
+    if (cfg && auth && auth.accessToken) {
+      try {
+        fetch(cfg.url + '/auth/v1/logout', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'apikey': cfg.anonKey, 'Authorization': 'Bearer ' + auth.accessToken }
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    try { sessionStorage.removeItem('trueledger.pkce_verifier'); } catch (e) {}
     clearAuthSession();
     setActiveUserId('guest');
   }
@@ -756,9 +868,10 @@
     if (!vault) {
       throw new Error('Set a PIN first so your ledger is AES-256-GCM encrypted before syncing.');
     }
+    var token = await ensureValidSupabaseToken();
     await supabaseRequest('/rest/v1/user_vaults?on_conflict=user_id', {
       method: 'POST',
-      token: auth.accessToken,
+      token: token,
       headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
       body: {
         user_id: auth.id,
@@ -774,9 +887,10 @@
     var cfg = getSupabaseConfig();
     var auth = getAuthSession();
     if (!cfg || !auth || !auth.accessToken) return null;
+    var token = await ensureValidSupabaseToken();
     var rows = await supabaseRequest('/rest/v1/user_vaults?user_id=eq.' + encodeURIComponent(auth.id) + '&select=encrypted_data', {
       method: 'GET',
-      token: auth.accessToken
+      token: token
     });
     if (rows && rows.length && rows[0].encrypted_data && rows[0].encrypted_data.data) {
       localStorage.setItem(scopedKey(BASE_VAULT_KEY, auth.id), JSON.stringify(rows[0].encrypted_data));
@@ -819,8 +933,10 @@
     getSupabaseConfig: getSupabaseConfig,
     setSupabaseConfig: setSupabaseConfig,
     isSupabaseConfigured: isSupabaseConfigured,
+    startGoogleOAuth: startGoogleOAuth,
     getGoogleOAuthUrl: getGoogleOAuthUrl,
     handleOAuthCallback: handleOAuthCallback,
+    ensureValidSupabaseToken: ensureValidSupabaseToken,
     isUserOnboarded: isUserOnboarded,
     setUserOnboarded: setUserOnboarded,
     updateProfileNameInSupabase: updateProfileNameInSupabase,
