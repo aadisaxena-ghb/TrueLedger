@@ -474,7 +474,10 @@
 
     try { if (EF.Store) EF.Store.setProfile({ name: nm }); } catch (e) {}
     if (Sec && Sec.setUserOnboarded) Sec.setUserOnboarded(uid, nm);
-    if (Sec && Sec.updateProfileNameInSupabase) Sec.updateProfileNameInSupabase(nm).catch(function () {});
+    var settingPin = !!(withPin && pin.length >= 4);
+    if (Sec && Sec.updateProfileNameInSupabase) {
+      Sec.updateProfileNameInSupabase(nm, { tl_onboarded: true, pin_configured: settingPin }).catch(function () {});
+    }
 
     if (withPin && pin.length >= 4) {
       var setupOp = (Sec && Sec.hasCrypto && Sec.hasCrypto() && EF.Store && EF.Store.state)
@@ -722,6 +725,7 @@
             Sec.lockVault();
             localStorage.removeItem(Sec.scopedKey('trueledger.vault', uid));
             if (EF.Store && EF.Store.state) localStorage.setItem('trueledger.v2.' + uid, JSON.stringify(EF.Store.state));
+            if (Sec.updateProfileNameInSupabase) Sec.updateProfileNameInSupabase(null, { pin_configured: false, tl_onboarded: true }).catch(function () {});
           }
         } catch (er) {}
         emit('ef:toast', 'PIN removed. Ledger unencrypted.');
@@ -743,6 +747,10 @@
             });
           })();
       pinOp.then(function () {
+        if (Sec && Sec.updateProfileNameInSupabase) Sec.updateProfileNameInSupabase(null, { pin_configured: true, tl_onboarded: true }).catch(function () {});
+        if (Sec && Sec.isSupabaseConfigured && Sec.isSupabaseConfigured() && Sec.syncVaultToSupabase) {
+          Sec.syncVaultToSupabase().catch(function () {});
+        }
         try { sessionStorage.setItem('ef-unlocked', '1'); localStorage.setItem('ef-onboarded', '1'); } catch (er) {}
         emit('ef:toast', 'PIN saved. Vault encrypted with AES-256-GCM 🔐');
         pinModal.close();
@@ -846,6 +854,9 @@
       } else if (Sec && Sec.isUserOnboarded && !Sec.isUserOnboarded(auth.id)) {
         open('name');
       } else if (hasAnyLock()) {
+        if (Sec && Sec.pullVaultFromSupabase && Sec.getAuthSession && Sec.getAuthSession()) {
+          Sec.pullVaultFromSupabase().catch(function () {});
+        }
         try { open('unlock'); }
         catch (e) { root.classList.remove('gate-lock'); setInert(false); }
       } else {

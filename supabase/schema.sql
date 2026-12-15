@@ -16,6 +16,7 @@ create table if not exists public.user_profiles (
   currency text not null default 'USD' check (currency ~ '^[A-Z]{3}$'),
   monthly_budget numeric not null default 0 check (monthly_budget >= 0),
   pin_configured boolean not null default false,
+  tl_onboarded boolean not null default false,
   auto_lock_minutes integer not null default 3 check (auto_lock_minutes between 0 and 120),
   created_at timestamptz default timezone('utc'::text, now()) not null,
   updated_at timestamptz default timezone('utc'::text, now()) not null

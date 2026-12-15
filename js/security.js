@@ -239,6 +239,7 @@
 
     activeKey = key;
     resetFailedAttempts(targetUid);
+    scheduleCloudSync(120);
     return encryptedVault;
   }
 
@@ -252,6 +253,10 @@
       throw new Error('Too many attempts. Locked for ' + info.remainingSeconds + 's.');
     }
 
+    if (activePullPromise) {
+      try { await activePullPromise; } catch (e) {}
+    }
+
     var vault = getRawVault(targetUid);
     if (!vault) {
       throw new Error('No encrypted vault found. Please create one.');
@@ -262,6 +267,16 @@
       var decryptedState = await decryptPayload(vault, key);
       activeKey = key;
       resetFailedAttempts(targetUid);
+      try {
+        var cfg = getSupabaseConfig();
+        var auth = getAuthSession();
+        if (cfg && auth && auth.accessToken) {
+          var lastSync = localStorage.getItem('trueledger.cloud_backup_time.' + targetUid) || '';
+          var syncTs = Date.parse(lastSync) || 0;
+          var vaultTs = Date.parse(vault.encryptedAt || '') || 0;
+          if (!syncTs || vaultTs > syncTs) scheduleCloudSync(400);
+        }
+      } catch (e) {}
       return decryptedState;
     } catch (err) {
       var updated = recordFailedAttempt(targetUid);
@@ -276,6 +291,20 @@
     }
   }
 
+  var cloudSyncTimer = 0;
+  var activePullPromise = null;
+
+  function scheduleCloudSync(delayMs) {
+    var cfg = getSupabaseConfig();
+    var auth = getAuthSession();
+    if (!cfg || !auth || !auth.accessToken) return;
+    if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(function () {
+      cloudSyncTimer = 0;
+      syncVaultToSupabase().catch(function () {});
+    }, typeof delayMs === 'number' ? delayMs : 1200);
+  }
+
   async function saveEncryptedState(stateObj, uid) {
     if (!activeKey) return false;
     var targetUid = uid || getActiveUserId();
@@ -284,6 +313,7 @@
     var encryptedVault = await encryptPayload(stateObj, activeKey, salt);
     localStorage.setItem(scopedKey(BASE_VAULT_KEY, targetUid), JSON.stringify(encryptedVault));
     try { localStorage.removeItem('trueledger.v2.' + targetUid); } catch (e) {}
+    scheduleCloudSync(1200);
     return true;
   }
 
@@ -583,7 +613,7 @@
 
   async function fetchSupabaseProfile(userId, accessToken) {
     try {
-      var rows = await supabaseRequest('/rest/v1/user_profiles?id=eq.' + encodeURIComponent(userId) + '&select=full_name,currency,monthly_budget,pin_configured', {
+      var rows = await supabaseRequest('/rest/v1/user_profiles?id=eq.' + encodeURIComponent(userId) + '&select=full_name,currency,monthly_budget,pin_configured,tl_onboarded', {
         method: 'GET',
         token: accessToken
       });
@@ -593,22 +623,32 @@
     }
   }
 
-  async function updateProfileNameInSupabase(name) {
+  async function updateProfileNameInSupabase(name, extra) {
     var cfg = getSupabaseConfig();
     var auth = getAuthSession();
     if (!cfg || !auth || !auth.accessToken || !auth.id) return false;
     try {
       var token = await ensureValidSupabaseToken();
+      var payload = {
+        id: auth.id,
+        email: auth.email,
+        tl_onboarded: true,
+        updated_at: new Date().toISOString()
+      };
+      if (name !== null && name !== undefined && String(name).trim()) {
+        payload.full_name = String(name).trim();
+      }
+      if (extra && typeof extra.pin_configured === 'boolean') {
+        payload.pin_configured = extra.pin_configured;
+      }
+      if (extra && typeof extra.tl_onboarded === 'boolean') {
+        payload.tl_onboarded = extra.tl_onboarded;
+      }
       await supabaseRequest('/rest/v1/user_profiles?on_conflict=id', {
         method: 'POST',
         token: token,
         headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-        body: {
-          id: auth.id,
-          email: auth.email,
-          full_name: name,
-          updated_at: new Date().toISOString()
-        }
+        body: payload
       });
       return true;
     } catch (e) {
@@ -691,8 +731,11 @@
     try { await pullVaultFromSupabase(); } catch (e) {}
 
     var hasLock = !!(localStorage.getItem(scopedKey(BASE_VAULT_KEY, user.id)) || localStorage.getItem(scopedKey(BASE_LOCK_KEY, user.id)));
-    var needsName = !isUserOnboarded(user.id);
-    return { user: session, needsName: needsName, hasLock: hasLock };
+    var alreadyOnboarded = isUserOnboarded(user.id) || hasLock || !!(prof && (prof.tl_onboarded || prof.pin_configured));
+    if (alreadyOnboarded) {
+      setUserOnboarded(user.id, savedName || '');
+    }
+    return { user: session, needsName: !alreadyOnboarded, hasLock: hasLock };
   }
 
   async function signUpAccount(opts) {
@@ -834,13 +877,20 @@
     resetFailedAttempts(userId);
     try { sessionStorage.removeItem('ef-unlocked'); } catch (e) {}
 
+    var prof = null;
     if (cfg && accessToken) {
-      try { await pullVaultFromSupabase(); } catch (e) {}
+      try {
+        prof = await fetchSupabaseProfile(userId, accessToken);
+        await pullVaultFromSupabase();
+      } catch (e) {}
     }
 
     var hasLock = !!(localStorage.getItem(scopedKey(BASE_VAULT_KEY, userId)) || localStorage.getItem(scopedKey(BASE_LOCK_KEY, userId)));
-    var needsName = !isUserOnboarded(userId) && !name;
-    return { user: session, isNew: false, needsName: needsName, hasLock: hasLock };
+    var alreadyOnboarded = isUserOnboarded(userId) || hasLock || !!(prof && (prof.tl_onboarded || prof.pin_configured));
+    if (alreadyOnboarded) {
+      setUserOnboarded(userId, name || '');
+    }
+    return { user: session, isNew: false, needsName: !alreadyOnboarded, hasLock: hasLock };
   }
 
   function signOutAccount() {
@@ -871,6 +921,7 @@
     if (!vault) {
       throw new Error('Set a PIN first so your ledger is AES-256-GCM encrypted before syncing.');
     }
+    var nowIso = new Date().toISOString();
     var token = await ensureValidSupabaseToken();
     await supabaseRequest('/rest/v1/user_vaults?on_conflict=user_id', {
       method: 'POST',
@@ -880,26 +931,48 @@
         user_id: auth.id,
         encrypted_data: vault,
         vault_version: 2,
-        client_updated_at: new Date().toISOString()
+        client_updated_at: nowIso
       }
     });
+    try { localStorage.setItem('trueledger.cloud_backup_time.' + auth.id, nowIso); } catch (e) {}
+    if (typeof document !== 'undefined') {
+      document.dispatchEvent(new CustomEvent('ef:cloud-synced'));
+    }
     return true;
   }
 
-  async function pullVaultFromSupabase() {
+  async function pullVaultFromSupabase(force) {
     var cfg = getSupabaseConfig();
     var auth = getAuthSession();
     if (!cfg || !auth || !auth.accessToken) return null;
-    var token = await ensureValidSupabaseToken();
-    var rows = await supabaseRequest('/rest/v1/user_vaults?user_id=eq.' + encodeURIComponent(auth.id) + '&select=encrypted_data', {
-      method: 'GET',
-      token: token
-    });
-    if (rows && rows.length && rows[0].encrypted_data && rows[0].encrypted_data.data) {
-      localStorage.setItem(scopedKey(BASE_VAULT_KEY, auth.id), JSON.stringify(rows[0].encrypted_data));
-      return rows[0].encrypted_data;
+    var p = (async function () {
+      var token = await ensureValidSupabaseToken();
+      var rows = await supabaseRequest('/rest/v1/user_vaults?user_id=eq.' + encodeURIComponent(auth.id) + '&select=encrypted_data,client_updated_at', {
+        method: 'GET',
+        token: token
+      });
+      if (rows && rows.length && rows[0].encrypted_data && rows[0].encrypted_data.data) {
+        var remoteVault = rows[0].encrypted_data;
+        var localVault = getRawVault(auth.id);
+        var remoteTs = Date.parse(remoteVault.encryptedAt || rows[0].client_updated_at || '') || 0;
+        var localTs = Date.parse((localVault && localVault.encryptedAt) || '') || 0;
+        if (force || !localVault || remoteTs >= localTs) {
+          localStorage.setItem(scopedKey(BASE_VAULT_KEY, auth.id), JSON.stringify(remoteVault));
+          if (remoteVault.encryptedAt) {
+            try { localStorage.setItem('trueledger.cloud_backup_time.' + auth.id, remoteVault.encryptedAt); } catch (e) {}
+          }
+          return remoteVault;
+        }
+        return localVault;
+      }
+      return null;
+    })();
+    activePullPromise = p;
+    try {
+      return await p;
+    } finally {
+      if (activePullPromise === p) activePullPromise = null;
     }
-    return null;
   }
 
   // Export module

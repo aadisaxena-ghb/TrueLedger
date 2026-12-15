@@ -535,6 +535,7 @@
     toast('Category spending limits saved');
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
+    document.addEventListener('ef:cloud-synced', refreshCloudUI);
     render();
   }
 
@@ -732,6 +733,7 @@
     toast('Saved. ' + S.fmt(tx.amount) + ' logged to ledger.');
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
+    document.addEventListener('ef:cloud-synced', refreshCloudUI);
     render();
   }
 
@@ -1008,7 +1010,7 @@
   function handleCloudPullNow() {
     var Sec = window.EF && window.EF.Security;
     if (!Sec || !Sec.pullVaultFromSupabase) return;
-    Sec.pullVaultFromSupabase().then(function (vault) {
+    Sec.pullVaultFromSupabase(true).then(function (vault) {
       if (vault && vault.data) {
         if ($('cloud-auth-modal').open) closeModal($('cloud-auth-modal'));
         closeSideMenu();
@@ -1357,6 +1359,7 @@
     closeModal($('entry-modal'));
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
+    document.addEventListener('ef:cloud-synced', refreshCloudUI);
     render();
   }
 
@@ -2135,6 +2138,7 @@
 
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
+    document.addEventListener('ef:cloud-synced', refreshCloudUI);
     render();
   }
 
