@@ -2206,6 +2206,14 @@ html.gate-lock .side-menu-backdrop {
   color: var(--red) !important;
   border-color: rgba(239, 64, 54, 0.4) !important;
 }
+.solid-btn.danger {
+  background: var(--red);
+  color: var(--on-red);
+  border-color: var(--red);
+}
+.solid-btn.danger:hover {
+  opacity: 0.9;
+}
 .ca-google-btn {
   width: 100%;
   display: flex;

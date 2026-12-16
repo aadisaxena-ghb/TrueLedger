@@ -293,6 +293,10 @@ html.gate-lock #gate,#gate.show{display:block}
   .g-sub{margin-bottom:16px}
   .g-pin i{height:52px}
 }
+.g-auth-aux{display:flex;justify-content:flex-end;margin:-2px 0 4px}
+.g-auth-aux[hidden],#g-reset-wrap[hidden]{display:none!important}
+#g-reset-wrap{display:flex;flex-direction:column;gap:12px}
+
 @media (prefers-reduced-motion:reduce){
   #gate *,#gate *::before,#gate *::after{animation:none!important;transition-duration:.01ms!important;transition-delay:0s!important}
   #gate.in .g-card-wrap,#gate.in .g-panel,#gate.in .g-coin,#gate.in .g-tile{opacity:1;clip-path:none}

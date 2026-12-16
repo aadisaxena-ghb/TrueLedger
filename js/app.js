@@ -536,6 +536,18 @@
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
     document.addEventListener('ef:cloud-synced', refreshCloudUI);
+    document.addEventListener('ef:live-sync-data', function (e) {
+      if (e && e.detail && e.detail.decrypted && S.restoreDecryptedState) {
+        S.restoreDecryptedState(e.detail.decrypted, { skipCloudSync: true });
+        refreshCloudUI();
+        render();
+        toast('☁️ Synced latest changes from cloud');
+      }
+    });
+    document.addEventListener('ef:live-sync-pin-changed', function () {
+      toast('Vault PIN changed on another device — enter your new PIN to unlock.');
+      if (window.EF && EF.Gate && EF.Gate.lock) EF.Gate.lock('unlock');
+    });
     render();
   }
 
@@ -734,6 +746,18 @@
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
     document.addEventListener('ef:cloud-synced', refreshCloudUI);
+    document.addEventListener('ef:live-sync-data', function (e) {
+      if (e && e.detail && e.detail.decrypted && S.restoreDecryptedState) {
+        S.restoreDecryptedState(e.detail.decrypted, { skipCloudSync: true });
+        refreshCloudUI();
+        render();
+        toast('☁️ Synced latest changes from cloud');
+      }
+    });
+    document.addEventListener('ef:live-sync-pin-changed', function () {
+      toast('Vault PIN changed on another device — enter your new PIN to unlock.');
+      if (window.EF && EF.Gate && EF.Gate.lock) EF.Gate.lock('unlock');
+    });
     render();
   }
 
@@ -966,9 +990,11 @@
     if ($('sm-pin-label')) $('sm-pin-label').textContent = hasPin ? 'Change Vault PIN' : 'Set Vault PIN';
     if ($('sm-lock-now-btn')) $('sm-lock-now-btn').hidden = !hasPin;
     if ($('sm-edit-name-btn')) $('sm-edit-name-btn').hidden = !(auth && auth.email);
+    if ($('sm-change-pw-btn')) $('sm-change-pw-btn').hidden = !(auth && auth.email && auth.provider !== 'google');
     if ($('sm-cloud-sync-btn')) $('sm-cloud-sync-btn').hidden = !(auth && auth.accessToken);
     if ($('sm-cloud-pull-btn')) $('sm-cloud-pull-btn').hidden = !(auth && auth.accessToken);
     if ($('sm-signout-btn')) $('sm-signout-btn').hidden = !(auth && auth.email);
+    if ($('sm-delete-acc-btn')) $('sm-delete-acc-btn').hidden = !(auth && auth.email);
 
     // Account modal active overview card
     var activeCard = $('ca-active-card');
@@ -985,6 +1011,7 @@
         var canCloud = !!auth.accessToken;
         if ($('ca-quick-sync')) $('ca-quick-sync').hidden = !canCloud;
         if ($('ca-quick-pull')) $('ca-quick-pull').hidden = !canCloud;
+        if ($('ca-quick-pw')) $('ca-quick-pw').hidden = !(auth.provider !== 'google');
       }
     }
   }
@@ -1042,6 +1069,66 @@
     refreshCloudUI();
     render();
     toast('Display name updated to ' + name);
+  }
+
+  function saveInlinePasswordChange() {
+    var Sec = window.EF && window.EF.Security;
+    var nIn = $('sm-pw-new'), cIn = $('sm-pw-confirm'), box = $('sm-pw-box'), btn = $('sm-pw-save');
+    if (!nIn || !cIn || !Sec || !Sec.updateAccountPassword) return;
+    var nw = nIn.value, cf = cIn.value;
+    if (!nw || nw.length < 6) { toast('Password must be at least 6 characters.'); return; }
+    if (nw !== cf) { toast('Passwords do not match.'); return; }
+    if (btn) btn.disabled = true;
+    Sec.updateAccountPassword(nw).then(function () {
+      if (btn) btn.disabled = false;
+      nIn.value = ''; cIn.value = '';
+      if (box) box.hidden = true;
+      toast('Account password updated securely.');
+    }).catch(function (err) {
+      if (btn) btn.disabled = false;
+      toast((err && err.message) || 'Could not update password.');
+    });
+  }
+
+  function openDeleteAccountModal() {
+    var Sec = window.EF && window.EF.Security;
+    var auth = Sec && Sec.getAuthSession ? Sec.getAuthSession() : null;
+    if (!auth) return;
+    if ($('cloud-auth-modal').open) closeModal($('cloud-auth-modal'));
+    closeSideMenu();
+    if ($('del-confirm-input')) $('del-confirm-input').value = '';
+    showErr('del-error');
+    if ($('del-acc-desc')) {
+      $('del-acc-desc').textContent = 'Permanently delete ' + (auth.email || 'this account') + ', your encrypted cloud vault, and all local ledger data on this device. This cannot be undone.';
+    }
+    openModal($('delete-acc-modal'));
+    setTimeout(function () { if ($('del-confirm-input')) $('del-confirm-input').focus(); }, 40);
+  }
+
+  function submitDeleteAccount(e) {
+    if (e) e.preventDefault();
+    var Sec = window.EF && window.EF.Security;
+    var inp = $('del-confirm-input'), btn = $('del-confirm-btn');
+    if (!inp || inp.value.trim().toUpperCase() !== 'DELETE') {
+      showErr('del-error', 'Type DELETE to confirm permanent deletion.');
+      return;
+    }
+    if (!Sec || !Sec.deleteCloudAccount) return;
+    showErr('del-error');
+    if (btn) btn.disabled = true;
+    Sec.deleteCloudAccount().then(function () {
+      if (btn) btn.disabled = false;
+      closeModal($('delete-acc-modal'));
+      if (S.wipeMemoryState) S.wipeMemoryState();
+      S.switchUser('guest');
+      if (window.EF && EF.Gate && EF.Gate.refreshForUser) EF.Gate.refreshForUser();
+      refreshCloudUI();
+      render();
+      toast('Account permanently deleted.');
+    }).catch(function (err) {
+      if (btn) btn.disabled = false;
+      showErr('del-error', (err && err.message) || 'Could not delete account.');
+    });
   }
 
   function renderSavedAccounts() {
@@ -1360,6 +1447,18 @@
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
     document.addEventListener('ef:cloud-synced', refreshCloudUI);
+    document.addEventListener('ef:live-sync-data', function (e) {
+      if (e && e.detail && e.detail.decrypted && S.restoreDecryptedState) {
+        S.restoreDecryptedState(e.detail.decrypted, { skipCloudSync: true });
+        refreshCloudUI();
+        render();
+        toast('☁️ Synced latest changes from cloud');
+      }
+    });
+    document.addEventListener('ef:live-sync-pin-changed', function () {
+      toast('Vault PIN changed on another device — enter your new PIN to unlock.');
+      if (window.EF && EF.Gate && EF.Gate.lock) EF.Gate.lock('unlock');
+    });
     render();
   }
 
@@ -1740,6 +1839,7 @@
       backdrop.classList.remove('open');
       menu.classList.remove('open');
       if ($('sm-rename-box')) $('sm-rename-box').hidden = true;
+      if ($('sm-pw-box')) $('sm-pw-box').hidden = true;
       setTimeout(function () {
         if (!menu.classList.contains('open')) backdrop.hidden = true;
       }, 340);
@@ -2090,6 +2190,37 @@
       });
     }
     if ($('sm-signout-btn')) $('sm-signout-btn').addEventListener('click', function () { performSignOut(false); });
+    if ($('sm-change-pw-btn')) {
+      $('sm-change-pw-btn').addEventListener('click', function () {
+        var box = $('sm-pw-box'), nIn = $('sm-pw-new'), cIn = $('sm-pw-confirm');
+        if (!box) return;
+        if ($('sm-rename-box')) $('sm-rename-box').hidden = true;
+        box.hidden = !box.hidden;
+        if (!box.hidden && nIn) { nIn.value = ''; if (cIn) cIn.value = ''; nIn.focus(); }
+      });
+    }
+    if ($('sm-pw-save')) $('sm-pw-save').addEventListener('click', saveInlinePasswordChange);
+    if ($('sm-pw-cancel')) $('sm-pw-cancel').addEventListener('click', function () { if ($('sm-pw-box')) $('sm-pw-box').hidden = true; });
+    if ($('sm-pw-confirm')) {
+      $('sm-pw-confirm').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); saveInlinePasswordChange(); }
+        else if (e.key === 'Escape' && $('sm-pw-box')) { $('sm-pw-box').hidden = true; }
+      });
+    }
+    if ($('sm-delete-acc-btn')) $('sm-delete-acc-btn').addEventListener('click', openDeleteAccountModal);
+    if ($('ca-quick-pw')) {
+      $('ca-quick-pw').addEventListener('click', function () {
+        closeModal($('cloud-auth-modal'));
+        setSideMenuOpen(true);
+        setTimeout(function () {
+          var box = $('sm-pw-box'), nIn = $('sm-pw-new');
+          if (box) box.hidden = false;
+          if (nIn) nIn.focus();
+        }, 60);
+      });
+    }
+    if ($('ca-quick-del')) $('ca-quick-del').addEventListener('click', openDeleteAccountModal);
+    if ($('delete-acc-form')) $('delete-acc-form').addEventListener('submit', submitDeleteAccount);
     if ($('ca-google-btn')) {
       $('ca-google-btn').addEventListener('click', function () {
         var Sec = window.EF && window.EF.Security;
@@ -2139,6 +2270,18 @@
     document.addEventListener('ef:unlocked', render);
     document.addEventListener('ef:lock-changed', refreshCloudUI);
     document.addEventListener('ef:cloud-synced', refreshCloudUI);
+    document.addEventListener('ef:live-sync-data', function (e) {
+      if (e && e.detail && e.detail.decrypted && S.restoreDecryptedState) {
+        S.restoreDecryptedState(e.detail.decrypted, { skipCloudSync: true });
+        refreshCloudUI();
+        render();
+        toast('☁️ Synced latest changes from cloud');
+      }
+    });
+    document.addEventListener('ef:live-sync-pin-changed', function () {
+      toast('Vault PIN changed on another device — enter your new PIN to unlock.');
+      if (window.EF && EF.Gate && EF.Gate.lock) EF.Gate.lock('unlock');
+    });
     render();
   }
 

@@ -673,6 +673,7 @@
     var pkceCode = sp.get('code');
     var accessToken = hp.get('access_token');
     var refreshToken = hp.get('refresh_token');
+    var authType = hp.get('type') || sp.get('type') || '';
     var expiresIn = parseInt(hp.get('expires_in') || '3600', 10);
 
     if (!pkceCode && !accessToken) return null;
@@ -735,7 +736,12 @@
     if (alreadyOnboarded) {
       setUserOnboarded(user.id, savedName || '');
     }
-    return { user: session, needsName: !alreadyOnboarded, hasLock: hasLock };
+    return {
+      user: session,
+      recovery: authType === 'recovery',
+      needsName: !alreadyOnboarded,
+      hasLock: hasLock
+    };
   }
 
   async function signUpAccount(opts) {
@@ -975,6 +981,119 @@
     }
   }
 
+  async function requestPasswordReset(email) {
+    var clean = normalizeEmail(email);
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      throw new Error('Please enter a valid email address first.');
+    }
+    var cfg = getSupabaseConfig();
+    if (!cfg || !isSupabaseConfigured()) {
+      throw new Error('Password reset requires cloud Supabase auth.');
+    }
+    var redirectTo = window.location.origin + window.location.pathname;
+    await supabaseRequest('/auth/v1/recover?redirect_to=' + encodeURIComponent(redirectTo), {
+      method: 'POST',
+      body: { email: clean }
+    });
+    return true;
+  }
+
+  async function updateAccountPassword(newPassword) {
+    var pw = String(newPassword || '');
+    if (pw.length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+    var cfg = getSupabaseConfig();
+    var auth = getAuthSession();
+    if (!auth) throw new Error('Please sign in first.');
+    if (cfg && auth.accessToken) {
+      var token = await ensureValidSupabaseToken();
+      await supabaseRequest('/auth/v1/user', {
+        method: 'PUT',
+        token: token,
+        body: { password: pw }
+      });
+      return true;
+    }
+    var map = getUserMap();
+    if (auth.email && map[normalizeEmail(auth.email)]) {
+      var salt = toHex(randomBytes(12));
+      var alg = hasCrypto() ? 'sha256' : 'fnv';
+      var hash = await hashSecret(pw, salt, alg);
+      map[normalizeEmail(auth.email)].salt = salt;
+      map[normalizeEmail(auth.email)].hash = hash;
+      map[normalizeEmail(auth.email)].alg = alg;
+      saveUserMap(map);
+      return true;
+    }
+    throw new Error('Password change is only supported for Email/Password accounts.');
+  }
+
+  async function deleteCloudAccount() {
+    var cfg = getSupabaseConfig();
+    var auth = getAuthSession();
+    if (!auth || !auth.id) throw new Error('No active account signed in.');
+    if (cfg && auth.accessToken) {
+      var token = await ensureValidSupabaseToken();
+      await supabaseRequest('/functions/v1/delete-account', {
+        method: 'POST',
+        token: token,
+        body: {}
+      });
+    }
+    var uid = auth.id;
+    var email = auth.email ? normalizeEmail(auth.email) : '';
+    clearUserData(uid);
+    try { localStorage.removeItem('trueledger.cloud_backup_time.' + uid); } catch (e) {}
+    if (email) {
+      var map = getUserMap();
+      if (map[email]) {
+        delete map[email];
+        saveUserMap(map);
+      }
+    }
+    try { sessionStorage.removeItem('trueledger.pkce_verifier'); } catch (e) {}
+    clearAuthSession();
+    setActiveUserId('guest');
+    return true;
+  }
+
+  var lastFocusSyncAt = 0;
+  async function liveSyncOnFocus() {
+    var cfg = getSupabaseConfig();
+    var auth = getAuthSession();
+    if (!cfg || !auth || !auth.accessToken || !isUnlocked() || activePullPromise) return false;
+    var now = Date.now();
+    if (now - lastFocusSyncAt < 5000) return false;
+    lastFocusSyncAt = now;
+
+    var uid = auth.id;
+    var localVault = getRawVault(uid);
+    var beforeTs = Date.parse((localVault && localVault.encryptedAt) || '') || 0;
+    try {
+      var remoteVault = await pullVaultFromSupabase(false);
+      if (!remoteVault || !remoteVault.data) return false;
+      var remoteTs = Date.parse(remoteVault.encryptedAt || '') || 0;
+      if (!(remoteTs > beforeTs)) return false;
+
+      try {
+        var dec = await decryptPayload(remoteVault, activeKey);
+        if (typeof document !== 'undefined') {
+          document.dispatchEvent(new CustomEvent('ef:live-sync-data', { detail: { decrypted: dec } }));
+        }
+        return true;
+      } catch (decErr) {
+        lockVault();
+        if (typeof document !== 'undefined') {
+          document.dispatchEvent(new CustomEvent('ef:live-sync-pin-changed'));
+        }
+        return false;
+      }
+    } catch (e) {
+      return false;
+    }
+  }
+
   // Export module
   root.EF.Security = {
     hasCrypto: hasCrypto,
@@ -1017,7 +1136,11 @@
     setUserOnboarded: setUserOnboarded,
     updateProfileNameInSupabase: updateProfileNameInSupabase,
     syncVaultToSupabase: syncVaultToSupabase,
-    pullVaultFromSupabase: pullVaultFromSupabase
+    pullVaultFromSupabase: pullVaultFromSupabase,
+    requestPasswordReset: requestPasswordReset,
+    updateAccountPassword: updateAccountPassword,
+    deleteCloudAccount: deleteCloudAccount,
+    liveSyncOnFocus: liveSyncOnFocus
   };
 
   // Wire automatic background listener in browser
@@ -1028,11 +1151,16 @@
       } else {
         if (checkAutoLock() && root.EF.Gate && root.EF.Gate.lock) {
           root.EF.Gate.lock();
+        } else {
+          liveSyncOnFocus();
         }
       }
     });
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', recordBackground);
+      window.addEventListener('focus', function () {
+        if (!checkAutoLock()) liveSyncOnFocus();
+      });
     }
   }
 })();

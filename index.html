@@ -120,6 +120,20 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
           <span class="g-lab">PASSWORD</span>
           <input id="g-pass" type="password" placeholder="Min 6 characters" autocomplete="current-password">
         </label>
+        <div class="g-auth-aux" id="g-auth-aux">
+          <button type="button" class="g-forgot" id="g-forgot-pw">Forgot password?</button>
+        </div>
+      </div>
+
+      <div id="g-reset-wrap" hidden>
+        <label class="g-field">
+          <span class="g-lab">NEW PASSWORD</span>
+          <input id="g-reset-pass" type="password" placeholder="Min 6 characters" autocomplete="new-password">
+        </label>
+        <label class="g-field">
+          <span class="g-lab">CONFIRM NEW PASSWORD</span>
+          <input id="g-reset-confirm" type="password" placeholder="Repeat new password" autocomplete="new-password">
+        </label>
       </div>
 
       <label class="g-field" id="g-name-wrap">
@@ -251,11 +265,23 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
         </div>
       </div>
 
+      <div class="sm-rename-box" id="sm-pw-box" hidden>
+        <input type="password" id="sm-pw-new" placeholder="New password (min 6 chars)" autocomplete="new-password" aria-label="New password">
+        <input type="password" id="sm-pw-confirm" placeholder="Confirm new password" autocomplete="new-password" aria-label="Confirm new password">
+        <div class="sm-rename-actions">
+          <button type="button" class="solid-btn small" id="sm-pw-save">Update Password</button>
+          <button type="button" class="ghost-btn small" id="sm-pw-cancel">Cancel</button>
+        </div>
+      </div>
+
       <button class="text-btn icon-btn account-bar-btn side-menu-item" id="account-pill-btn" type="button" aria-label="Account & Profiles">
         <span class="btn-icon">👤</span><span class="btn-text" id="account-pill-label">Sign in</span>
       </button>
       <button class="text-btn icon-btn side-menu-item" id="sm-edit-name-btn" type="button" hidden>
         <span class="btn-icon">✏️</span><span class="btn-text">Edit Display Name</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item" id="sm-change-pw-btn" type="button" hidden>
+        <span class="btn-icon">🔑</span><span class="btn-text">Change Password</span>
       </button>
       <button class="text-btn icon-btn side-menu-item" id="sm-pin-btn" type="button">
         <span class="btn-icon">🔐</span><span class="btn-text" id="sm-pin-label">Set Vault PIN</span>
@@ -274,6 +300,9 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
       </button>
       <button class="text-btn icon-btn side-menu-item danger" id="sm-signout-btn" type="button" hidden>
         <span class="btn-icon">🚪</span><span class="btn-text">Sign Out</span>
+      </button>
+      <button class="text-btn icon-btn side-menu-item danger" id="sm-delete-acc-btn" type="button" hidden>
+        <span class="btn-icon">🗑️</span><span class="btn-text">Delete Account</span>
       </button>
     </div>
 
@@ -1100,7 +1129,9 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
         <button type="button" class="ghost-btn small" id="ca-quick-sync">☁️ Sync Now</button>
         <button type="button" class="ghost-btn small" id="ca-quick-pull">⬇️ Restore</button>
         <button type="button" class="ghost-btn small" id="ca-quick-backup">🗝️ .tlvault</button>
+        <button type="button" class="ghost-btn small" id="ca-quick-pw" hidden>🔑 Change Password</button>
         <button type="button" class="ghost-btn small danger-btn" id="ca-quick-signout">Sign Out</button>
+        <button type="button" class="ghost-btn small danger-btn" id="ca-quick-del">🗑️ Delete Account</button>
       </div>
     </div>
 
@@ -1136,6 +1167,25 @@ setTimeout(function(){d.classList.remove("intro-lock");},10000)}catch(e){}})()</
       <button type="button" class="ghost-btn" data-close>Cancel</button>
       <button type="button" class="ghost-btn" id="ca-signup-btn">Create Account</button>
       <button type="submit" class="solid-btn" id="ca-login-btn">Sign In</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="modal small" id="delete-acc-modal" aria-labelledby="del-acc-title">
+  <form id="delete-acc-form" method="dialog" novalidate>
+    <header class="modal-head">
+      <h3 id="del-acc-title">Delete Account</h3>
+      <button type="button" class="x" data-close aria-label="Close">&times;</button>
+    </header>
+    <p class="mono repeat-hint" id="del-acc-desc">This permanently deletes your cloud account, encrypted cloud vault, and all local ledger data on this device. This cannot be undone.</p>
+    <label class="field">
+      <span class="mono">Type DELETE to confirm</span>
+      <input type="text" id="del-confirm-input" placeholder="DELETE" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="form-error mono" id="del-error" role="alert" hidden></p>
+    <footer class="modal-foot">
+      <button type="button" class="ghost-btn" data-close>Cancel</button>
+      <button type="submit" class="solid-btn danger" id="del-confirm-btn">Permanently Delete</button>
     </footer>
   </form>
 </dialog>

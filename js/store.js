@@ -233,14 +233,18 @@
   function emit() { save(); listeners.forEach(function (fn) { fn(); }); }
   function subscribe(fn) { listeners.push(fn); }
 
-  function restoreDecryptedState(decrypted) {
+  function restoreDecryptedState(decrypted, opts) {
     decrypted = stripUnsafeKeys(decrypted);
     if (!decrypted || !Array.isArray(decrypted.accounts) || !Array.isArray(decrypted.transactions)) return;
     normalizeState(decrypted);
     Object.keys(state).forEach(function (k) { delete state[k]; });
     Object.assign(state, decrypted);
     state.isDemo = false;
-    emit();
+    if (opts && opts.skipCloudSync) {
+      listeners.forEach(function (fn) { fn(); });
+    } else {
+      emit();
+    }
   }
 
   function wipeMemoryState() {

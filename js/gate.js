@@ -18,8 +18,9 @@
   function $(id) { return document.getElementById(id); }
   var panel = $('g-panel'), form = $('g-form'), card = $('g-card'), word = $('g-word');
   var eyebrowT = $('g-eyebrow-t');
-  var authWrap = $('g-auth-wrap'), tabLogin = $('g-tab-login'), tabSignup = $('g-tab-signup');
+  var authWrap = $('g-auth-wrap'), authAux = $('g-auth-aux'), forgotPwBtn = $('g-forgot-pw'), tabLogin = $('g-tab-login'), tabSignup = $('g-tab-signup');
   var googleBtn = $('g-google'), emailIn = $('g-email'), passIn = $('g-pass');
+  var resetWrap = $('g-reset-wrap'), resetPassIn = $('g-reset-pass'), resetConfirmIn = $('g-reset-confirm');
   var nameWrap = $('g-name-wrap'), nameIn = $('gt-name'), pinWrap = $('g-pin-wrap'), pinEl = $('g-pin'), pinIn = $('g-pin-input');
   var pinLab = $('g-pin-lab'), msg = $('g-msg'), submit = $('g-submit'), submitT = $('g-submit-t');
   var demoBtn = $('g-demo'), forgot = $('g-forgot'), switchBtn = $('g-switch'), fine = $('g-fine'), eye = $('g-eye');
@@ -138,6 +139,7 @@
     tabSignup.classList.toggle('on', !isLogin);
     tabLogin.setAttribute('aria-selected', String(isLogin));
     tabSignup.setAttribute('aria-selected', String(!isLogin));
+    if (authAux) authAux.hidden = !isLogin;
     if (mode === 'auth') {
       setTitle(isLogin ? 'SIGN IN' : 'CREATE ACCOUNT');
       submitT.textContent = isLogin ? 'Sign in with Email' : 'Create account';
@@ -155,6 +157,7 @@
     if (m === 'auth') {
       if (eyebrowT) eyebrowT.textContent = 'TRUELEDGER // SIGN IN';
       if (authWrap) authWrap.hidden = false;
+      if (resetWrap) resetWrap.hidden = true;
       nameWrap.hidden = true;
       pinWrap.hidden = true;
       demoBtn.hidden = true;
@@ -166,10 +169,29 @@
       holder.textContent = 'YOUR ACCOUNT';
       submit.disabled = false;
       updateAuthTabUI();
+    } else if (m === 'reset') {
+      if (eyebrowT) eyebrowT.textContent = 'TRUELEDGER // PASSWORD RESET';
+      if (authWrap) authWrap.hidden = true;
+      if (resetWrap) resetWrap.hidden = false;
+      nameWrap.hidden = true;
+      pinWrap.hidden = true;
+      demoBtn.hidden = true;
+      forgot.hidden = true;
+      if (switchBtn) switchBtn.hidden = false;
+      if (word) word.textContent = 'RESET';
+      setTitle('NEW PASSWORD');
+      sub.textContent = 'Recovery verified' + (auth && auth.email ? ' for ' + auth.email : '') + '. Choose a new password (at least 6 characters).';
+      submitT.textContent = 'Save new password';
+      fine.textContent = 'Your new password updates immediately on your Supabase account.';
+      holder.textContent = ((auth && (auth.name || auth.email)) || 'YOUR ACCOUNT').toUpperCase();
+      if (resetPassIn) resetPassIn.value = '';
+      if (resetConfirmIn) resetConfirmIn.value = '';
+      submit.disabled = false;
     } else if (m === 'name') {
       pinMax = 6;
       if (eyebrowT) eyebrowT.textContent = 'TRUELEDGER // YOUR PROFILE';
       if (authWrap) authWrap.hidden = true;
+      if (resetWrap) resetWrap.hidden = true;
       nameWrap.hidden = false;
       pinWrap.hidden = false;
       demoBtn.hidden = false;
@@ -192,6 +214,7 @@
       pinMax = (storedLen >= 4 && storedLen <= 6) ? storedLen : 6;
       if (eyebrowT) eyebrowT.textContent = 'TRUELEDGER // WALLET GATE';
       if (authWrap) authWrap.hidden = true;
+      if (resetWrap) resetWrap.hidden = true;
       nameWrap.hidden = true;
       pinWrap.hidden = false;
       demoBtn.hidden = true;
@@ -411,6 +434,31 @@
   if (tabLogin) tabLogin.addEventListener('click', function () { authTab = 'login'; updateAuthTabUI(); say('', false); });
   if (tabSignup) tabSignup.addEventListener('click', function () { authTab = 'signup'; updateAuthTabUI(); say('', false); });
 
+  if (forgotPwBtn) {
+    forgotPwBtn.addEventListener('click', function () {
+      var Sec = window.EF && window.EF.Security;
+      var email = emailIn ? emailIn.value.trim() : '';
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        fail('Enter your email address above first, then tap Forgot password.');
+        try { if (emailIn) emailIn.focus(); } catch (e) {}
+        return;
+      }
+      if (!Sec || !Sec.requestPasswordReset) {
+        fail('Password reset is unavailable right now.');
+        return;
+      }
+      busy = true; submit.disabled = true;
+      say('Sending password reset link...', true);
+      Sec.requestPasswordReset(email).then(function () {
+        busy = false; submit.disabled = false;
+        say('Password reset link sent to ' + email + '. Check your inbox.', true);
+      }).catch(function (err) {
+        busy = false; submit.disabled = false;
+        fail((err && err.message) || 'Could not send reset email.');
+      });
+    });
+  }
+
   if (googleBtn) {
     googleBtn.addEventListener('click', function () {
       var Sec = window.EF && window.EF.Security;
@@ -549,6 +597,32 @@
       return;
     }
 
+    if (mode === 'reset') {
+      var newPw = resetPassIn ? resetPassIn.value : '';
+      var confPw = resetConfirmIn ? resetConfirmIn.value : '';
+      if (!newPw || newPw.length < 6) { fail('Password must be at least 6 characters.'); return; }
+      if (newPw !== confPw) { fail('Passwords do not match.'); return; }
+      busy = true; submit.disabled = true;
+      say('Updating password...', true);
+      Sec.updateAccountPassword(newPw).then(function () {
+        busy = false; submit.disabled = false;
+        emit('ef:toast', 'Password updated successfully.');
+        var authNow = Sec.getAuthSession ? Sec.getAuthSession() : null;
+        if (authNow && EF.Store && EF.Store.switchUser) EF.Store.switchUser(authNow.id, { name: authNow.name });
+        if (authNow && Sec.isUserOnboarded && !Sec.isUserOnboarded(authNow.id)) {
+          setMode('name');
+        } else if (hasAnyLock()) {
+          setMode('unlock');
+        } else {
+          success(false);
+        }
+      }).catch(function (err) {
+        busy = false; submit.disabled = false;
+        fail((err && err.message) || 'Could not update password.');
+      });
+      return;
+    }
+
     if (mode === 'name') {
       finishNameStep(true);
       return;
@@ -600,6 +674,32 @@
   });
 
   demoBtn.addEventListener('click', function () {
+    if (mode === 'reset') {
+      var newPw = resetPassIn ? resetPassIn.value : '';
+      var confPw = resetConfirmIn ? resetConfirmIn.value : '';
+      if (!newPw || newPw.length < 6) { fail('Password must be at least 6 characters.'); return; }
+      if (newPw !== confPw) { fail('Passwords do not match.'); return; }
+      busy = true; submit.disabled = true;
+      say('Updating password...', true);
+      Sec.updateAccountPassword(newPw).then(function () {
+        busy = false; submit.disabled = false;
+        emit('ef:toast', 'Password updated successfully.');
+        var authNow = Sec.getAuthSession ? Sec.getAuthSession() : null;
+        if (authNow && EF.Store && EF.Store.switchUser) EF.Store.switchUser(authNow.id, { name: authNow.name });
+        if (authNow && Sec.isUserOnboarded && !Sec.isUserOnboarded(authNow.id)) {
+          setMode('name');
+        } else if (hasAnyLock()) {
+          setMode('unlock');
+        } else {
+          success(false);
+        }
+      }).catch(function (err) {
+        busy = false; submit.disabled = false;
+        fail((err && err.message) || 'Could not update password.');
+      });
+      return;
+    }
+
     if (mode === 'name') {
       finishNameStep(false);
     } else {
@@ -831,7 +931,10 @@
         if (res.error) { fail(res.error); return; }
         var u = res.user;
         if (EF.Store && EF.Store.switchUser) EF.Store.switchUser(u.id, { name: u.name });
-        if (res.needsName) {
+        if (res.recovery) {
+          setMode('reset');
+          setTimeout(function () { try { if (resetPassIn) resetPassIn.focus(); } catch (e) {} }, 60);
+        } else if (res.needsName) {
           setMode('name');
           setTimeout(function () { try { nameIn.focus(); } catch (e) {} }, 60);
         } else if (res.hasLock) {
